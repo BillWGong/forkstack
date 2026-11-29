@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { auth } from 'void/client'
 
+import { GitHubIcon } from '../src/icons/github.tsx'
 import type { Props } from './login.server.ts'
 
 export default function LoginPage({ error, next }: Props) {
@@ -27,7 +28,7 @@ export default function LoginPage({ error, next }: Props) {
 
       <div className='flex flex-col gap-3'>
         <button type='button' className='btn-solid w-full py-2' disabled={pending} onClick={signIn}>
-          <span className='i-simple-icons-github' />
+          <GitHubIcon />
           {pending ? 'Redirecting to GitHub…' : 'Continue with GitHub'}
         </button>
         {error && (

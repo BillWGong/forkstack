@@ -3,6 +3,8 @@ import { useFrontmatter } from '@void/md'
 import { Link } from '@void/react'
 import type { ReactNode } from 'react'
 
+import { GitHubIcon } from '../../src/icons/github.tsx'
+
 // Listed by hand to keep the reading order, and so typed routes check each link. Titles match each page's frontmatter.
 const PAGES = [
   { href: '/docs', title: 'Getting started' },
@@ -28,7 +30,7 @@ export default function DocsLayout({ children }: { children: ReactNode }) {
             className='btn-ghost ml-auto'
             aria-label='forkstack on GitHub'
           >
-            <span className='i-simple-icons-github' />
+            <GitHubIcon />
           </a>
         </div>
       </header>

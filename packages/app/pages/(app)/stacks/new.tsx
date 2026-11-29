@@ -9,6 +9,7 @@ import {
   StackRepo,
   SyncStatus
 } from '../../../src/components/stack.tsx'
+import { GitHubIcon } from '../../../src/icons/github.tsx'
 import type { Props } from './new.server.ts'
 
 // A stack keeps its index in the loader's list, since `managed` is aligned with that list.
@@ -209,7 +210,7 @@ function EmptyState() {
         below it, and they show up here.
       </p>
       <a href='https://github.com/pulls' target='_blank' rel='noreferrer' className='btn-soft mt-2'>
-        <span className='i-simple-icons-github' />
+        <GitHubIcon />
         Your pull requests on GitHub
       </a>
     </section>

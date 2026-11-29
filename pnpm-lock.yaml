@@ -182,9 +182,6 @@ catalogs:
     '@iconify-json/octicon':
       specifier: ^1.2.41
       version: 1.2.41
-    '@iconify-json/simple-icons':
-      specifier: ^1.2.103
-      version: 1.2.103
     '@liangmi/vp-config':
       specifier: ^1.0.2
       version: 1.0.2
@@ -350,9 +347,6 @@ importers:
       '@iconify-json/octicon':
         specifier: 'catalog:'
         version: 1.2.41
-      '@iconify-json/simple-icons':
-        specifier: 'catalog:'
-        version: 1.2.103
       '@types/react':
         specifier: 'catalog:'
         version: 19.3.0
@@ -1063,9 +1057,6 @@ packages:
 
   '@iconify-json/octicon@1.2.41':
     resolution: {integrity: sha512-NqxGDe2UjF2j9zMxmeY72iNBpLEjFszabngun5oJSpmwgoIkJg+/e08CpYsoVVMwiOt9T15UBxrzxlXetXf03g==}
-
-  '@iconify-json/simple-icons@1.2.103':
-    resolution: {integrity: sha512-FMn+aVTsqQdYOwf5reCXXtfWapb+4ijI6WrU8ej1spWXWfA+d41TBXcKagHFwiHZyqt7kP7F04AiG1dYj2R06w==}
 
   '@iconify/types@2.0.0':
     resolution: {integrity: sha512-+wluvCrRhXrhyOmRDJ3q8mux9JkKy5SJ/v8ol2tu4FVjyYvtEzkc/3pK15ET6RKg4b4w4BmTk1+gsCUhf21Ykg==}
@@ -4248,10 +4239,6 @@ snapshots:
       '@iconify/types': 2.0.0
 
   '@iconify-json/octicon@1.2.41':
-    dependencies:
-      '@iconify/types': 2.0.0
-
-  '@iconify-json/simple-icons@1.2.103':
     dependencies:
       '@iconify/types': 2.0.0
 
