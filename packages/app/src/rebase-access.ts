@@ -50,6 +50,17 @@ export async function canRebase(
   return allowsMaintainerEdits(prs) && (await hasWriteAccess(c, userId, stack.repo.baseRepo))
 }
 
+// The CLI presents the token of `gh`, which only names the caller: the queued job pushes with the account's stored
+// Grant. A token that can read the fork but not push to it must not be able to rewrite its branches, so the caller's
+// Own token has to grant push access before a request may change the stack.
+export async function requirePushAccess(token: string, repo: string): Promise<void> {
+  if (!WRITE_PERMISSIONS.has((await fetchViewerPermission(token, repo)) ?? '')) {
+    throw new HTTPException(403, {
+      message: `Your GitHub token can't push to ${repo}, so it can't change this stack.`
+    })
+  }
+}
+
 async function hasWriteAccess(c: CloudContext, userId: string, repo: string): Promise<boolean> {
   const key = `${userId}:${repo}`
   const cached = await writeAccessByUser.get(key)
