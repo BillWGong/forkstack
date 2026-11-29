@@ -166,7 +166,7 @@ function createForkClone() {
   }
   const rebase = () => run(['rebase'], { cwd: dir, env: { GH_PATH: process.execPath } })
   const pushed = (...args: string[]) => git('--git-dir', fork, ...args)
-  return { git, commit, rebase, pushed }
+  return { dir, git, commit, rebase, pushed }
 }
 
 it.skipIf(windows).each([
@@ -229,5 +229,84 @@ it.skipIf(windows).each([
     expect(git('branch', '--show-current')).toBe('child')
     expect(git('rev-parse', 'child')).toBe(head)
     expect(pushed('rev-parse', 'child')).toBe(head)
+  }
+)
+
+it.skipIf(windows).each([false, true])(
+  'refuses to overwrite a concurrent push after a rebase conflict (fetch: %s)',
+  { timeout: 30_000 },
+  fetch => {
+    const { dir, git, commit, rebase, pushed } = createForkClone()
+    commitTrunk(git)
+    commit('shared', 'base')
+    git('checkout', '--quiet', '-b', 'parent')
+    commit('shared', 'parent')
+    git('checkout', '--quiet', '-b', 'child')
+    commit('child', 'child')
+    git('push', '--quiet', 'origin', 'main', 'parent', 'child')
+    const oldChild = git('rev-parse', 'child')
+    git('checkout', '--quiet', 'main')
+    commit('shared', 'trunk')
+    git('push', '--quiet', 'origin', 'main')
+    git('checkout', '--quiet', 'child')
+
+    expect(rebase().status).toBe(1)
+    expect(git('diff', '--name-only', '--diff-filter=U')).toBe('shared')
+
+    // Another clone pushes while the user resolves the conflict. An IDE may fetch it automatically.
+    const otherHead = pushed(
+      'commit-tree',
+      `${oldChild}^{tree}`,
+      '-p',
+      oldChild,
+      '-m',
+      'another contributor'
+    )
+    expect(otherHead).toMatch(/^[0-9a-f]{40}$/)
+    pushed('update-ref', 'refs/heads/child', otherHead)
+    expect(pushed('rev-parse', 'child')).toBe(otherHead)
+    if (fetch) {
+      git('fetch', '--quiet', 'origin')
+    }
+    // oxlint-disable-next-line node/no-sync -- blocking is fine in a test
+    writeFileSync(join(dir, 'shared'), 'resolved')
+    git('add', 'shared')
+
+    const result = run(['rebase', '--continue'], {
+      cwd: dir,
+      env: { GH_PATH: process.execPath }
+    })
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('stale info')
+    expect(pushed('rev-parse', 'child')).toBe(otherHead)
+    expect(git('branch', '--show-current')).toBe('child')
+    expect(git('show', 'child:child')).toBe('child')
+    expect(git('show', 'child:shared')).toBe('resolved')
+  }
+)
+
+it.skipIf(windows).each([false, true])(
+  'keeps local commits when rebasing a layer (already pushed: %s)',
+  { timeout: 30_000 },
+  alreadyPushed => {
+    const { git, commit, rebase, pushed } = createForkClone()
+    commitTrunk(git)
+    git('checkout', '--quiet', '-b', 'parent')
+    commit('parent', 'first')
+    git('checkout', '--quiet', '-b', 'child')
+    commit('child', 'first')
+    git('push', '--quiet', 'origin', 'main', 'parent', ...(alreadyPushed ? ['child'] : []))
+    commit('local', 'not pushed yet')
+    git('checkout', '--quiet', 'parent')
+    commit('parent', 'second')
+    git('checkout', '--quiet', 'child')
+
+    expect(rebase().status).toBe(0)
+    expect(pushed('rev-parse', 'parent')).toBe(git('rev-parse', 'parent'))
+    expect(git('rev-parse', 'child~2')).toBe(git('rev-parse', 'parent'))
+    expect(git('show', 'child:local')).toBe('not pushed yet')
+    expect(pushed('for-each-ref', '--format=%(objectname)', 'refs/heads/child')).toBe(
+      alreadyPushed ? git('rev-parse', 'child') : ''
+    )
   }
 )

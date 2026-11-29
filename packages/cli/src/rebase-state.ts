@@ -7,8 +7,8 @@ export interface RebaseState {
   /** The branch to check out again when the rebase ends. */
   branch: string
   forkRemote: string
-  /** Each branch's head before the rebase, to push changed ones or undo. */
-  originals: { ref: string; oid: string }[]
+  /** Original local heads for undo, and fork heads for push leases (`null` for unpublished branches, absent in older saved rebases). */
+  originals: { ref: string; oid: string; pushedOid?: string | null }[]
   /** Layers still to rebase, bottom to top. The first is the one being rebased. `flatHead` is set on a layer that merged its parent, and its branch moves there first. */
   pending: { ref: string; baseOid: string; flatHead?: string }[]
   /** Where the first pending layer goes. */
