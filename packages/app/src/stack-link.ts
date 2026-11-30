@@ -13,6 +13,7 @@ import type { StoredStack } from './stack.ts'
 // Shared by the "Find stacks" page and the CLI's API, so both save stacks the same way.
 // Returns the stack's ID, or `null` when GitHub doesn't show these PRs as a stack, in this order.
 // Adding a PR to a stack that is already saved keeps that stack's ID.
+// `token` is the user's stored GitHub grant, for the CLI too, so the checks see the access the user granted forkstack.
 // `origin` is this deployment's, where the fork's push webhook delivers.
 export async function linkStack(
   userId: string,

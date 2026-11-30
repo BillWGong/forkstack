@@ -18,5 +18,6 @@ export function countMerged(states: PullRequest['state'][]): number | null {
 export function allowsMaintainerEdits(
   prs: { state: PullRequest['state']; maintainerCanModify: boolean }[]
 ): boolean {
-  return prs.every(pr => pr.state !== 'OPEN' || pr.maintainerCanModify)
+  // GitHub returns no PR at all when the bot loses access to it, which is not the author's consent.
+  return prs.length > 0 && prs.every(pr => pr.state !== 'OPEN' || pr.maintainerCanModify)
 }

@@ -1,78 +1,66 @@
-import { accountTable } from '@auth-schema'
-import { request } from '@octokit/request'
-import { RequestError } from '@octokit/request-error'
+import { cliTokenTable } from '@schema'
 import { HTTPException } from 'hono/http-exception'
 import type { CloudContext } from 'void'
-import { and, db, eq, isNotNull } from 'void/db'
-import { kv } from 'void/kv'
+import { db, eq } from 'void/db'
 
-import { sha256 } from './hash.ts'
+import { isGithubTokenActive, readGithubToken } from './account.ts'
+import { randomToken, sha256 } from './hash.ts'
 
 export interface TokenUser {
   userId: string
-  /** The caller's GitHub token, used for this request's GitHub calls and never stored. */
+  /** The account's stored GitHub grant from the web sign-in, never a token the caller sends. */
   token: string
 }
 
-// Every CLI command checks its token, so a short cache keeps it under GitHub's rate limit.
-// 60 seconds is also the shortest TTL Cloudflare KV accepts.
-const TTL_SECONDS = 60
-
-// Keyed by a hash of the token, so the token itself never reaches storage.
-const githubIdByToken = kv.map<string>('token-github-id')
-
-// The CLI sends the token of the `gh` CLI. A GitHub account is a forkstack account, so the CLI stores no token of its own.
+// The CLI sends the token `forkstack login` issued, which only names the user.
+// GitHub work on CLI routes uses the account's stored grant, so a GitHub token, however weak, can neither sign in here nor borrow that grant.
 export async function requireTokenUser(c: CloudContext): Promise<TokenUser> {
   const token = c.req.header('authorization')?.match(/^bearer (.+)$/i)?.[1]
   if (!token) {
-    throw new HTTPException(401, { message: 'Send a GitHub token as a bearer token.' })
+    throw new HTTPException(401, { message: 'Sign in to forkstack with `forkstack login`.' })
   }
 
-  // A revoked token stays cached for up to a minute, so only reads trust the cache.
-  const githubId = await findGithubId(token, c.req.method === 'GET')
-  if (githubId === null) {
-    throw new HTTPException(401, { message: 'This GitHub token is not valid.' })
-  }
-
-  // Users sign in on the web once with `forkstack login`, which grants the OAuth access restacks and push webhooks use.
-  // An account without a stored grant was signed out, so `forkstack login` signs in on the web again.
-  const account = await db
-    .select({ userId: accountTable.userId })
-    .from(accountTable)
-    .where(
-      and(
-        eq(accountTable.providerId, 'github'),
-        eq(accountTable.accountId, githubId),
-        isNotNull(accountTable.accessToken)
-      )
-    )
+  const found = await db
+    .select({ userId: cliTokenTable.userId })
+    .from(cliTokenTable)
+    .where(eq(cliTokenTable.tokenHash, await sha256(token)))
     .get()
-  if (!account) {
-    throw new HTTPException(403, {
-      message: 'Sign in to forkstack once with `forkstack login`.'
+  if (!found) {
+    throw new HTTPException(401, {
+      message: 'This forkstack token is not valid. Sign in again with `forkstack login`.'
     })
   }
 
-  return { userId: account.userId, token }
+  // Restacks and push webhooks need the grant from the web sign-in. An account without one was signed out on GitHub's side.
+  const grant = await readGithubToken(found.userId)
+  if (!grant) {
+    throw signInAgainError()
+  }
+  return { userId: found.userId, token: grant }
 }
 
-// Better Auth stores the GitHub user ID as the account ID, as a string.
-async function findGithubId(token: string, useCache: boolean): Promise<string | null> {
-  const key = await sha256(token)
-  const cached = useCache ? await githubIdByToken.get(key) : null
-  if (cached !== null) {
-    return cached
+// Used by `forkstack login` so a stored grant GitHub has revoked still starts the web flow.
+export async function requireActiveGrant(grant: string): Promise<void> {
+  if (!(await isGithubTokenActive(grant))) {
+    throw signInAgainError()
   }
+}
 
-  try {
-    const { data } = await request('GET /user', { headers: { authorization: `token ${token}` } })
-    const githubId = String(data.id)
-    await githubIdByToken.put(key, githubId, { ttl: TTL_SECONDS })
-    return githubId
-  } catch (error) {
-    if (error instanceof RequestError && error.status === 401) {
-      return null
-    }
-    throw error
-  }
+// Only the hash is kept, so the plaintext token exists only in the CLI that receives it.
+export async function issueToken(userId: string): Promise<string> {
+  const token = randomToken()
+  await db.insert(cliTokenTable).values({ tokenHash: await sha256(token), userId })
+  return token
+}
+
+// Signs the CLI out on every machine, without deleting the account or its GitHub grant.
+export async function revokeCliTokens(userId: string): Promise<void> {
+  await db.delete(cliTokenTable).where(eq(cliTokenTable.userId, userId))
+}
+
+function signInAgainError() {
+  return new HTTPException(403, {
+    message:
+      'forkstack has no GitHub sign-in for your account. Run `forkstack login` to sign in on the web again.'
+  })
 }

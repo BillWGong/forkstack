@@ -13,7 +13,7 @@ interface Hook {
 }
 
 // A push to a stack branch clears the stack's cached status, so the hook must exist before the stack is linked.
-// The hook is added with the user's OAuth grant, also when the CLI links the stack with the token of `gh`.
+// The hook is added with the user's OAuth grant, the same one the CLI's API calls use.
 export async function requirePushHook(userId: string, fork: string, origin: string): Promise<void> {
   const token = await readGithubToken(userId)
   if (!token) {

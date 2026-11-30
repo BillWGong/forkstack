@@ -2,7 +2,7 @@
 
 The CLI of [forkstack](https://forkstack.dev), for stacked pull requests from a fork to its upstream repository.
 
-It needs the [GitHub CLI](https://cli.github.com). Sign in with `gh auth login`, then run `forkstack login` once to sign in on [forkstack.dev](https://forkstack.dev) with the same GitHub account.
+It needs the [GitHub CLI](https://cli.github.com). Sign in with `gh auth login`, then run `forkstack login` once. It opens, and prints, a link where you sign in on [forkstack.dev](https://forkstack.dev) with the same GitHub account, and the CLI saves a forkstack token for its calls to forkstack. Over SSH, open the link on any device. In CI, set `FORKSTACK_TOKEN` instead. If you already used forkstack, upgrade the CLI first, then log in again.
 
 ```bash
 npm install -g forkstack
