@@ -47,15 +47,8 @@
     {
       "idx": 6,
       "version": "6",
-      "when": 1796052895753,
-      "tag": "20261130153455_cli_token",
-      "breakpoints": true
-    },
-    {
-      "idx": 7,
-      "version": "6",
-      "when": 1796054535868,
-      "tag": "20261130160215_cli_login",
+      "when": 1796075837090,
+      "tag": "20261130215717_cli_token_and_login",
       "breakpoints": true
     }
   ]
