@@ -1,7 +1,7 @@
 import type { PullRequest } from '@forkstack/core/discovery'
 
 import { COMMAND } from './command.ts'
-import { ghToken } from './gh.ts'
+import { readCredential } from './credential.ts'
 
 export interface User {
   name: string
@@ -21,15 +21,23 @@ export interface Stack {
   prs: PullRequest[]
 }
 
+export interface PendingLogin {
+  id: string
+  /** Only the CLI knows it, so the URL opened in the browser can't collect the token. */
+  secret: string
+  /** Shown on the web too, so the user approves the login they started. */
+  code: string
+  /** The page that approves the login. */
+  url: string
+}
+
 /** Thrown when forkstack answers with an error status. */
 export type ApiError = Error & { status: number }
 
 // Points the CLI at a local `pnpm run dev` server while working on forkstack.
-const BASE_URL = process.env.FORKSTACK_URL ?? 'https://forkstack.dev'
+export const ORIGIN = new URL(process.env.FORKSTACK_URL ?? 'https://forkstack.dev').origin
 
-export const LOGIN_URL = new URL('/login', BASE_URL).href
-
-// Answers 403 until the owner of the token has signed in on the web.
+// Answers 403 when forkstack no longer has the user's GitHub sign-in.
 export function getUser(): Promise<User> {
   return request('GET', '/api/user')
 }
@@ -53,25 +61,67 @@ export function deleteStack(id: string): Promise<void> {
   return request('DELETE', `/api/stacks/${id}`)
 }
 
-// The server knows the user by the token of `gh`, and never stores it.
+export async function startLogin(): Promise<PendingLogin> {
+  const pending = await send<{ id: string; secret: string; code: string }>(
+    'POST',
+    '/api/logins',
+    {}
+  )
+  // The URL is built here, so a server can't pick what the CLI opens.
+  if (!/^[0-9a-f]{64}$/i.test(pending.id)) {
+    throw new Error('forkstack returned an invalid sign-in.')
+  }
+  return { ...pending, url: new URL(`/cli/authorize/${pending.id}`, ORIGIN).href }
+}
+
+// `null` until the user approves the login on the web. Answers 404 once it expired.
+export async function pollLogin(login: PendingLogin): Promise<string | null> {
+  const result = await send<{ token: string } | undefined>(
+    'POST',
+    `/api/logins/${login.id}/token`,
+    { secret: login.secret }
+  )
+  return result?.token ?? null
+}
+
+// The server knows the user by the token `forkstack login` saved. GitHub tokens are never sent here.
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const headers = { authorization: `bearer ${await ghToken()}`, 'content-type': 'application/json' }
-  const response = await fetch(new URL(path, BASE_URL), {
+  const token = await readCredential(ORIGIN)
+  if (!token) {
+    throw signInError()
+  }
+  return send(method, path, body, { authorization: `bearer ${token}` })
+}
+
+async function send<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  headers: Record<string, string> = {}
+): Promise<T> {
+  const response = await fetch(new URL(path, ORIGIN), {
     method,
-    headers,
+    headers: { ...headers, 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body)
   }).catch((error: unknown) => {
-    throw new Error(`Can't reach forkstack at ${BASE_URL}.`, { cause: error })
+    throw new Error(`Can't reach forkstack at ${ORIGIN}.`, { cause: error })
   })
 
   // Errors come back as a sentence for the user. Only the CLI knows whether it runs as `gh forkstack`, so it words the sign-in error itself.
+  if (response.status === 401) {
+    throw signInError()
+  }
   if (!response.ok) {
-    const message =
-      response.status === 403
-        ? `Sign in to forkstack once with \`${COMMAND} login\`.`
-        : `forkstack: ${await response.text()}`
-    throw Object.assign(new Error(message), { status: response.status })
+    throw Object.assign(new Error(`forkstack: ${await response.text()}`), {
+      status: response.status
+    })
   }
   const text = await response.text()
   return (text ? JSON.parse(text) : undefined) as T
+}
+
+function signInError(): ApiError {
+  return Object.assign(new Error(`Sign in to forkstack with \`${COMMAND} login\`.`), {
+    status: 401
+  })
 }

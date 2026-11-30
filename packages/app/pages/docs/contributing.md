@@ -25,11 +25,13 @@ Or install it from npm, and run it as `forkstack`:
 npm install -g forkstack
 ```
 
-Then sign in to forkstack once. It opens forkstack.dev in your browser, where you sign in with the same GitHub account as `gh`. forkstack asks GitHub for access to your public repositories, to push rebases as you, including ones that update workflow files, and to add a push webhook to the forks you link. The CLI keeps using the token of `gh`, so it stores nothing on your machine.
+Then sign in to forkstack once. It opens a link on forkstack.dev in your browser, where you sign in with the same GitHub account as `gh` and authorize the CLI. forkstack asks GitHub for access to your public repositories, to push rebases as you, including ones that update workflow files, and to add a push webhook to the forks you link.
 
 ```sh
 forkstack login
 ```
+
+The CLI then saves a forkstack token for its calls to forkstack, in `~/.config/forkstack/credentials.json`, or `$XDG_CONFIG_HOME/forkstack` if that is set, or under `%APPDATA%` on Windows. It still uses `gh` for GitHub work such as opening PRs. Over SSH, the link is printed too, so open it on any device. In CI, set `FORKSTACK_TOKEN` to the token from that file instead. If you already used forkstack, upgrade the CLI first, then run `forkstack login` again; an older CLI still sends the token of `gh` and can't finish sign-in.
 
 forkstack expects your fork as the `origin` remote, and the upstream repository as the `upstream` remote. Without an `upstream` remote, it uses your fork's parent on GitHub. Pass `--fork <remote>` or `--upstream <remote>` to any command to use other remotes.
 
