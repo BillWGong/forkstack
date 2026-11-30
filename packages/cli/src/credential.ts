@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { chmod, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -27,9 +27,10 @@ async function writeCredential(origin: string, token: string): Promise<void> {
   const credentials = { ...(await readCredentials()), [origin]: token }
   await mkdir(dirname(path), { recursive: true, mode: 0o700 })
   const temporary = join(dirname(path), `.credentials.json.${randomBytes(8).toString('hex')}`)
-  await writeFile(temporary, `${JSON.stringify(credentials, null, 2)}\n`, { mode: 0o600 })
-  // `mode` only applies when the file is created, so a file from before is narrowed too.
-  await chmod(temporary, 0o600)
+  await writeFile(temporary, `${JSON.stringify(credentials, null, 2)}\n`, {
+    flag: 'wx',
+    mode: 0o600
+  })
   try {
     await rename(temporary, path)
   } catch (error) {

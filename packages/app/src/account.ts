@@ -57,21 +57,21 @@ export async function readGithubToken(userId: string): Promise<string | null> {
 }
 
 // Ciphertext can still be in the database after GitHub has revoked the grant.
-export async function readActiveGithubToken(userId: string): Promise<string | null> {
-  const token = await readGithubToken(userId)
-  if (!token) {
-    return null
-  }
-
+export async function isGithubTokenActive(token: string): Promise<boolean> {
   try {
     await request('GET /user', { headers: { authorization: `token ${token}` } })
-    return token
+    return true
   } catch (error) {
     if (error instanceof RequestError && error.status === 401) {
-      return null
+      return false
     }
     throw error
   }
+}
+
+export async function hasActiveGithubToken(userId: string): Promise<boolean> {
+  const token = await readGithubToken(userId)
+  return token !== null && (await isGithubTokenActive(token))
 }
 
 function findGithubAccount(userId: string) {

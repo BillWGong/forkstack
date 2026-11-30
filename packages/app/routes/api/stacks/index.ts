@@ -4,7 +4,7 @@ import { defineHandler } from 'void'
 
 import { linkStack } from '../../../src/stack-link.ts'
 import { listStacks } from '../../../src/stack.ts'
-import { requireGithubGrant, requireTokenUser } from '../../../src/token-user.ts'
+import { requireTokenUser } from '../../../src/token-user.ts'
 
 const PR_IDS = v.pipe(v.array(v.string()), v.minLength(2))
 
@@ -18,8 +18,7 @@ export const GET = defineHandler(async c => {
 })
 
 export const POST = defineHandler.withValidator({ body: BODY })(async (c, { body }) => {
-  const { userId } = await requireTokenUser(c)
-  const token = await requireGithubGrant(userId)
+  const { userId, token } = await requireTokenUser(c)
   const id = await linkStack(userId, token, body.prIds, new URL(c.req.url).origin)
   if (!id) {
     throw new HTTPException(409, {

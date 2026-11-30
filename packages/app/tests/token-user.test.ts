@@ -4,16 +4,16 @@ import type { CloudContext } from 'void'
 import { sha256 } from '../src/hash.ts'
 import { requireTokenUser } from '../src/token-user.ts'
 
-// The row the token lookup finds, and the hash it looked up.
+// The row the token lookup finds, the hash it looked up, and the account's stored grant.
 const lookup = vi.hoisted(() => ({
-  row: undefined as { userId: string; accessToken: string | null } | undefined,
-  hash: undefined as unknown
+  row: undefined as { userId: string } | undefined,
+  hash: undefined as unknown,
+  grant: null as string | null
 }))
 
 vi.mock('void/db', () => {
   const query = {
     from: () => query,
-    leftJoin: () => query,
     where: (condition: { value: unknown }) => {
       lookup.hash = condition.value
       return query
@@ -22,12 +22,11 @@ vi.mock('void/db', () => {
   }
   return {
     db: { select: () => query },
-    and: () => null,
     eq: (_column: unknown, value: unknown) => ({ value })
   }
 })
 
-vi.mock('../src/account.ts', () => ({ readGithubToken: () => Promise.resolve(null) }))
+vi.mock('../src/account.ts', () => ({ readGithubToken: () => Promise.resolve(lookup.grant) }))
 
 function contextWith(authorization?: string) {
   return { req: { header: () => authorization } } as unknown as CloudContext
@@ -36,6 +35,7 @@ function contextWith(authorization?: string) {
 beforeEach(() => {
   lookup.row = undefined
   lookup.hash = undefined
+  lookup.grant = null
   vi.spyOn(globalThis, 'fetch')
 })
 
@@ -43,11 +43,13 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-it('looks the token up by its hash, and names its user', async () => {
-  lookup.row = { userId: 'user', accessToken: 'stored grant' }
+it('looks the token up by its hash, and names its user with their stored grant', async () => {
+  lookup.row = { userId: 'user' }
+  lookup.grant = 'stored grant'
 
   await expect(requireTokenUser(contextWith('Bearer forkstack-token'))).resolves.toEqual({
-    userId: 'user'
+    userId: 'user',
+    token: 'stored grant'
   })
   expect(lookup.hash).toBe(await sha256('forkstack-token'))
 })
@@ -65,7 +67,7 @@ it('refuses a request without a token', async () => {
 })
 
 it('refuses a known token once the account has no GitHub grant', async () => {
-  lookup.row = { userId: 'user', accessToken: null }
+  lookup.row = { userId: 'user' }
 
   await expect(requireTokenUser(contextWith('bearer forkstack-token'))).rejects.toMatchObject({
     status: 403

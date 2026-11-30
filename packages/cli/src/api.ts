@@ -112,16 +112,16 @@ async function send<T>(
     throw signInError()
   }
   if (!response.ok) {
-    throw Object.assign(new Error(`forkstack: ${await response.text()}`), {
-      status: response.status
-    })
+    throw apiError(`forkstack: ${await response.text()}`, response.status)
   }
   const text = await response.text()
   return (text ? JSON.parse(text) : undefined) as T
 }
 
 function signInError(): ApiError {
-  return Object.assign(new Error(`Sign in to forkstack with \`${COMMAND} login\`.`), {
-    status: 401
-  })
+  return apiError(`Sign in to forkstack with \`${COMMAND} login\`.`, 401)
+}
+
+function apiError(message: string, status: number): ApiError {
+  return Object.assign(new Error(message), { status })
 }

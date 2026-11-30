@@ -1,14 +1,15 @@
-import { accountTable } from '@auth-schema'
 import { cliTokenTable } from '@schema'
 import { HTTPException } from 'hono/http-exception'
 import type { CloudContext } from 'void'
-import { and, db, eq } from 'void/db'
+import { db, eq } from 'void/db'
 
-import { readActiveGithubToken, readGithubToken } from './account.ts'
+import { isGithubTokenActive, readGithubToken } from './account.ts'
 import { randomToken, sha256 } from './hash.ts'
 
 export interface TokenUser {
   userId: string
+  /** The account's stored GitHub grant from the web sign-in, never a token the caller sends. */
+  token: string
 }
 
 // The CLI sends the token `forkstack login` issued, which only names the user.
@@ -20,12 +21,8 @@ export async function requireTokenUser(c: CloudContext): Promise<TokenUser> {
   }
 
   const found = await db
-    .select({ userId: cliTokenTable.userId, accessToken: accountTable.accessToken })
+    .select({ userId: cliTokenTable.userId })
     .from(cliTokenTable)
-    .leftJoin(
-      accountTable,
-      and(eq(accountTable.userId, cliTokenTable.userId), eq(accountTable.providerId, 'github'))
-    )
     .where(eq(cliTokenTable.tokenHash, await sha256(token)))
     .get()
   if (!found) {
@@ -35,28 +32,18 @@ export async function requireTokenUser(c: CloudContext): Promise<TokenUser> {
   }
 
   // Restacks and push webhooks need the grant from the web sign-in. An account without one was signed out on GitHub's side.
-  if (!found.accessToken) {
+  const grant = await readGithubToken(found.userId)
+  if (!grant) {
     throw signInAgainError()
   }
-  return { userId: found.userId }
-}
-
-// CLI routes do their GitHub work with the grant from the web sign-in, never with a token the caller sends.
-export async function requireGithubGrant(userId: string): Promise<string> {
-  const token = await readGithubToken(userId)
-  if (!token) {
-    throw signInAgainError()
-  }
-  return token
+  return { userId: found.userId, token: grant }
 }
 
 // Used by `forkstack login` so a stored grant GitHub has revoked still starts the web flow.
-export async function requireActiveGithubGrant(userId: string): Promise<string> {
-  const token = await readActiveGithubToken(userId)
-  if (!token) {
+export async function requireActiveGrant(grant: string): Promise<void> {
+  if (!(await isGithubTokenActive(grant))) {
     throw signInAgainError()
   }
-  return token
 }
 
 // Only the hash is kept, so the plaintext token exists only in the CLI that receives it.

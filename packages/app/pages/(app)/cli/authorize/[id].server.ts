@@ -4,7 +4,7 @@ import type { CloudContext, InferProps } from 'void'
 import { requireAuth } from 'void/auth'
 import type { PageParams } from 'void/routes'
 
-import { readActiveGithubToken } from '../../../../src/account.ts'
+import { hasActiveGithubToken } from '../../../../src/account.ts'
 import { approveLogin, findLogin } from '../../../../src/cli-login.ts'
 
 export type Props = InferProps<typeof loader>
@@ -24,7 +24,7 @@ export const loader = defineHandler(async c => {
     id,
     code: login.code,
     // Restacks and push webhooks need a grant GitHub still accepts, so a revoked one has to be renewed first.
-    hasGrant: (await readActiveGithubToken(user.id)) !== null
+    hasGrant: await hasActiveGithubToken(user.id)
   }
 })
 
@@ -34,13 +34,11 @@ export const actions = {
     const id = readLoginId(c)
     const user = requireAuth(c)
     await requireLogin(id, user.id)
-    if ((await readActiveGithubToken(user.id)) === null) {
+    if (!(await hasActiveGithubToken(user.id))) {
       throw new HTTPException(403, { message: 'Sign in with GitHub again, then try again.' })
     }
     if (!(await approveLogin(id, user.id))) {
-      throw new HTTPException(404, {
-        message: 'This sign-in link expired, or it was used already. Run `forkstack login` again.'
-      })
+      throw loginGoneError()
     }
 
     return c.redirect('/cli/authorized')
@@ -57,9 +55,13 @@ function readLoginId(c: CloudContext) {
 async function requireLogin(id: string, userId: string) {
   const login = await findLogin(id)
   if (!login || (login.userId && login.userId !== userId)) {
-    throw new HTTPException(404, {
-      message: 'This sign-in link expired, or it was used already. Run `forkstack login` again.'
-    })
+    throw loginGoneError()
   }
   return login
+}
+
+function loginGoneError() {
+  return new HTTPException(404, {
+    message: 'This sign-in link expired, or it was used already. Run `forkstack login` again.'
+  })
 }
