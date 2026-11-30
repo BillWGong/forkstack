@@ -71,6 +71,14 @@ export async function restack(remotes: Remotes, trunk: Trunk): Promise<string[]>
     )
   }
 
+  // Keep the push leases across conflict resolution, even if an IDE fetches newer fork heads.
+  const originals = await Promise.all(
+    stack.slice(merged).map(async layer => ({
+      ref: layer.name,
+      oid: layer.headOid,
+      pushedOid: await readForkHead(remotes.forkRemote, layer.name)
+    }))
+  )
   const layers = await Promise.all(stack.map(layer => readLayerState(layer, trunk.oid)))
   const plans = planLayers(layers, merged)
   if ('ambiguous' in plans) {
@@ -87,7 +95,7 @@ export async function restack(remotes: Remotes, trunk: Trunk): Promise<string[]>
   await replay({
     branch,
     forkRemote: remotes.forkRemote,
-    originals: stack.slice(merged).map(layer => ({ ref: layer.name, oid: layer.headOid })),
+    originals,
     pending,
     onto: trunk.oid
   })
@@ -159,27 +167,31 @@ async function replay(state: RebaseState): Promise<void> {
 async function finish(state: RebaseState) {
   await git('checkout', '--quiet', state.branch)
   await clearRebaseState()
-  const refs = await findUnpushed(
-    state.originals.map(original => original.ref),
-    state.forkRemote
-  )
+  const refs = await findUnpushed(state.originals, state.forkRemote)
   if (refs.length === 0) {
     console.log('The stack is up to date already.')
     return
   }
 
-  // The lease refuses to overwrite commits pushed from elsewhere since the last fetch.
-  await git('push', '--quiet', '--force-with-lease', state.forkRemote, ...refs)
-  console.log(c.green(`Pushed ${refs.map(ref => c.cyan(ref)).join(', ')} to your fork.`))
+  // Explicit leases must not change when a fetch updates the remote-tracking refs.
+  await git(
+    'push',
+    '--quiet',
+    ...refs.map(({ ref, pushedOid }) => `--force-with-lease=refs/heads/${ref}:${pushedOid}`),
+    state.forkRemote,
+    ...refs.map(({ ref }) => `refs/heads/${ref}:refs/heads/${ref}`)
+  )
+  console.log(c.green(`Pushed ${refs.map(({ ref }) => c.cyan(ref)).join(', ')} to your fork.`))
 }
 
 // Commits made on a layer without a rebase need pushing too. Branches not in the fork yet are left to `submit`, which also opens their PRs.
-async function findUnpushed(refs: string[], forkRemote: string) {
-  const unpushed: string[] = []
-  for (const ref of refs) {
-    const pushed = await readForkHead(forkRemote, ref)
+async function findUnpushed(originals: RebaseState['originals'], forkRemote: string) {
+  const unpushed: { ref: string; pushedOid: string }[] = []
+  for (const { ref, oid, pushedOid } of originals) {
+    // Older saved rebases lack the fork head. Their original local head is a conservative lease.
+    const pushed = pushedOid === undefined ? await readForkHead(forkRemote, ref) : pushedOid
     if (pushed && pushed !== (await git('rev-parse', ref))) {
-      unpushed.push(ref)
+      unpushed.push({ ref, pushedOid: pushedOid ?? oid })
     }
   }
   return unpushed
