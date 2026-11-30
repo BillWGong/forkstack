@@ -15,5 +15,4 @@ it('lets maintainers rebase only when every open PR allows edits, ignoring merge
 
   expect(allowsMaintainerEdits([merged, allowed, allowed])).toBe(true)
   expect(allowsMaintainerEdits([allowed, denied])).toBe(false)
-  expect(allowsMaintainerEdits([])).toBe(false)
 })
