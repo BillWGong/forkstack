@@ -4,16 +4,16 @@ import { defineHandler } from 'void'
 import { fetchPrs } from '../../../../src/github.ts'
 import { findOwnStack } from '../../../../src/own-stack.ts'
 import { unlinkStack } from '../../../../src/stack-link.ts'
-import { requireTokenUser } from '../../../../src/token-user.ts'
+import { requireGithubGrant, requireTokenUser } from '../../../../src/token-user.ts'
 
 const PARAMS = v.object({ id: v.string() })
 
 export const GET = defineHandler.withValidator({ params: PARAMS })(async (c, { params }) => {
-  const { userId, token } = await requireTokenUser(c)
+  const { userId } = await requireTokenUser(c)
   const stack = await findOwnStack(userId, params.id)
 
   const prs = await fetchPrs(
-    token,
+    await requireGithubGrant(userId),
     stack.prs.map(pr => pr.id)
   )
   return { id: stack.id, prs }

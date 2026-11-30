@@ -6,6 +6,7 @@ import type { Props } from './account.server.ts'
 
 export default function AccountSettingsPage({ profile, scopes }: Props) {
   const signOutForm = useForm('/settings/account?signOut', {})
+  const revokeCliForm = useForm('/settings/account?revokeCliTokens', {})
   const deleteForm = useForm('/settings/account?deleteAccount', {}, { throwOnError: false })
   // Without a login the first line already shows the name, so only the email is left here.
   const detail = [profile.login && profile.name, profile.email].filter(Boolean).join(' · ')
@@ -54,6 +55,18 @@ export default function AccountSettingsPage({ profile, scopes }: Props) {
             Manage on GitHub
           </a>
         </div>
+      </Section>
+
+      <Section
+        title='CLI'
+        description='Signs the forkstack CLI out on every machine. Your GitHub connection and stacks stay. Run `forkstack login` to sign in again.'
+      >
+        <Form form={revokeCliForm}>
+          <button type='submit' className='btn-outline' disabled={revokeCliForm.pending}>
+            <span className='i-lucide-terminal' />
+            Sign out of the CLI
+          </button>
+        </Form>
       </Section>
 
       <Section title='Session'>

@@ -56,3 +56,34 @@ export const signingKeyTable = sqliteTable('signing_key', {
     .notNull()
     .$defaultFn(() => new Date())
 })
+
+// Tokens `forkstack login` issues, so the CLI calls this API as the user without a GitHub token of its own.
+// Only a hash is stored, so the database alone can't sign anyone in.
+export const cliTokenTable = sqliteTable(
+  'cli_token',
+  {
+    // SHA-256 of the token, in hex.
+    tokenHash: text('tokenHash').primaryKey(),
+    userId: text('userId')
+      .notNull()
+      .references(() => userTable.id, { onDelete: 'cascade' }),
+    createdAt: integer('createdAt', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date())
+  },
+  table => [index('cli_token_userId_idx').on(table.userId)]
+)
+
+// A `forkstack login` in progress. Kept in the database so approving and handing out the token can be compared and deleted as one step, which KV can't do.
+export const cliLoginTable = sqliteTable('cli_login', {
+  id: text('id').primaryKey(),
+  secretHash: text('secretHash').notNull(),
+  // Shown in the terminal and on the page, so users approve only the login they started.
+  code: text('code').notNull(),
+  // Set once the user approves the login on the web.
+  userId: text('userId').references(() => userTable.id, { onDelete: 'cascade' }),
+  expiresAt: integer('expiresAt', { mode: 'timestamp_ms' }).notNull(),
+  createdAt: integer('createdAt', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date())
+})

@@ -1,4 +1,5 @@
 import { allowsMaintainerEdits } from '@forkstack/core/stack-health'
+import { RequestError } from '@octokit/request-error'
 import { HTTPException } from 'hono/http-exception'
 import type { CloudContext } from 'void'
 import { env } from 'void/env'
@@ -8,6 +9,7 @@ import { getGithubToken } from './account.ts'
 import { fetchMaintainerEdits, fetchViewerPermission } from './github.ts'
 import { getStack } from './stack.ts'
 import type { StoredStack } from './stack.ts'
+import { requireGithubGrant } from './token-user.ts'
 
 // The stack page is public, so a short cache keeps maintainers' views from asking GitHub every time.
 // 60 seconds is also the shortest TTL Cloudflare KV accepts.
@@ -50,13 +52,20 @@ export async function canRebase(
   return allowsMaintainerEdits(prs) && (await hasWriteAccess(c, userId, stack.repo.baseRepo))
 }
 
-// The CLI presents the token of `gh`, which only names the caller: the queued job pushes with the account's stored
-// Grant. A token that can read the fork but not push to it must not be able to rewrite its branches, so the caller's
-// Own token has to grant push access before a request may change the stack.
-export async function requirePushAccess(token: string, repo: string): Promise<void> {
-  if (!WRITE_PERMISSIONS.has((await fetchViewerPermission(token, repo)) ?? '')) {
+// The CLI's token only names the user, and the queued job pushes with the account's stored grant.
+// The grant is checked instead of anything the caller sends, so a fork it can't push to is refused here, not in the queue.
+export async function requirePushAccess(userId: string, repo: string): Promise<void> {
+  const token = await requireGithubGrant(userId)
+  const permission = await fetchViewerPermission(token, repo).catch((error: unknown) => {
+    // GitHub answers 401 once the grant is revoked, which the message below covers.
+    if (error instanceof RequestError && error.status === 401) {
+      return null
+    }
+    throw error
+  })
+  if (!WRITE_PERMISSIONS.has(permission ?? '')) {
     throw new HTTPException(403, {
-      message: `Your GitHub token can't push to ${repo}, so it can't change this stack.`
+      message: `forkstack can't push to ${repo} with your GitHub sign-in, so it can't rebase this stack. Check you can still push there, or run \`forkstack login\` to sign in again.`
     })
   }
 }

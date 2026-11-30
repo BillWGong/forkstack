@@ -2,11 +2,12 @@ import { userTable } from '@auth-schema'
 import { defineHandler } from 'void'
 import { db, eq } from 'void/db'
 
-import { requireTokenUser } from '../../src/token-user.ts'
+import { requireActiveGithubGrant, requireTokenUser } from '../../src/token-user.ts'
 
-// `forkstack login` asks this until the caller has signed in on the web.
+// `forkstack login` asks this to check a saved token, and to name the account it signed in to.
 export const GET = defineHandler(async c => {
   const { userId } = await requireTokenUser(c)
+  await requireActiveGithubGrant(userId)
   const user = await db
     .select({ name: userTable.name, login: userTable.login })
     .from(userTable)

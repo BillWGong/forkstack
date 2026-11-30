@@ -1,4 +1,6 @@
 import { accountTable } from '@auth-schema'
+import { request } from '@octokit/request'
+import { RequestError } from '@octokit/request-error'
 import { symmetricDecrypt } from 'better-auth/crypto'
 import { HTTPException } from 'hono/http-exception'
 import type { CloudContext } from 'void'
@@ -52,6 +54,24 @@ export async function readGithubToken(userId: string): Promise<string | null> {
     throw new Error('BETTER_AUTH_SECRET is missing.')
   }
   return symmetricDecrypt({ key, data: account.accessToken })
+}
+
+// Ciphertext can still be in the database after GitHub has revoked the grant.
+export async function readActiveGithubToken(userId: string): Promise<string | null> {
+  const token = await readGithubToken(userId)
+  if (!token) {
+    return null
+  }
+
+  try {
+    await request('GET /user', { headers: { authorization: `token ${token}` } })
+    return token
+  } catch (error) {
+    if (error instanceof RequestError && error.status === 401) {
+      return null
+    }
+    throw error
+  }
 }
 
 function findGithubAccount(userId: string) {
