@@ -34,9 +34,8 @@ export default function NewStackPage({ cachedStacks, stacks, managed }: Props) {
         </Link>
         <h1 className='text-2xl font-semibold'>Link a stack</h1>
         <p className='max-w-2xl text-sm text-neutral-500'>
-          forkstack found these open pull requests from forks you administer, each built on the one
-          below it. Linking a stack adds a forkstack comment to each pull request, and a push
-          webhook to the fork so forkstack sees new commits.
+          Linking adds a comment to each pull request, and a push webhook to the fork so forkstack
+          sees new commits.
         </p>
       </header>
 
@@ -213,8 +212,7 @@ function EmptyState() {
       <span className='i-lucide-layers text-3xl text-neutral-500' />
       <h2 className='font-medium'>No stacks to link</h2>
       <p className='max-w-sm text-sm text-neutral-500'>
-        Open pull requests from one fork you administer into the same branch, each built on the one
-        below it, and they show up here.
+        Open stacked pull requests from a fork you administer into the same branch show up here.
       </p>
       <a href='https://github.com/pulls' target='_blank' rel='noreferrer' className='btn-soft mt-2'>
         <GitHubIcon />

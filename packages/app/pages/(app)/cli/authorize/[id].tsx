@@ -29,7 +29,7 @@ export default function CliAuthorizePage({ id, code, hasGrant }: Props) {
         <>
           <p className='text-sm text-neutral-500'>
             forkstack no longer has your GitHub sign-in, which the CLI needs to rebase and link
-            stacks. Sign in with GitHub again, then authorize the CLI.
+            stacks.
           </p>
           <ReauthorizeButton callbackURL={`/cli/authorize/${id}`} />
         </>

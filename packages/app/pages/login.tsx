@@ -39,9 +39,7 @@ export default function LoginPage({ error, next }: Props) {
       </div>
 
       <p className='text-xs text-neutral-500'>
-        forkstack asks for access to your public repositories so it can update your pull requests
-        for you, to push rebases that update workflow files, and to add a push webhook to the forks
-        you link.
+        Needed to push rebases that update workflow files, and to add a webhook on forks you link.
       </p>
     </main>
   )

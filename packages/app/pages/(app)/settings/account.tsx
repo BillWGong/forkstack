@@ -59,7 +59,7 @@ export default function AccountSettingsPage({ profile, scopes }: Props) {
 
       <Section
         title='CLI'
-        description='Signs the forkstack CLI out on every machine. Your GitHub connection and stacks stay. Run `forkstack login` to sign in again.'
+        description='Signs the CLI out on every machine. Your GitHub connection and stacks stay.'
       >
         <Form form={revokeCliForm}>
           <button type='submit' className='btn-outline' disabled={revokeCliForm.pending}>

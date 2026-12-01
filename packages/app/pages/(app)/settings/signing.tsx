@@ -11,7 +11,7 @@ export default function SigningSettingsPage({ signingKey, configured, emails }: 
     <div className='flex flex-col gap-6'>
       <Section
         title='Signing key'
-        description='A web rebase rewrites commits, which drops their signatures. With a key here, forkstack signs the new commits as you, so GitHub keeps showing them as Verified. forkstack rebase signs with your own git setup instead.'
+        description='Web rebases drop signatures. A key here signs the new commits as you. forkstack rebase uses your own git setup.'
       >
         {!configured && (
           <p className='text-sm text-neutral-500'>
@@ -40,10 +40,7 @@ function CreateKey({ emails }: { emails: string[] }) {
     >
       <label className='flex w-full flex-col gap-1.5 text-sm'>
         <span className='font-medium'>Committer email</span>
-        <span className='text-neutral-500'>
-          Rebased commits name you as their committer with this email. The noreply address keeps
-          your own email private.
-        </span>
+        <span className='text-neutral-500'>The noreply address keeps your email private.</span>
         <span className='input'>
           <span className='i-lucide-mail shrink-0 text-neutral-500' />
           <select
@@ -80,8 +77,8 @@ function KeyDetails({ signingKey }: { signingKey: PublicSigningKey }) {
     <div className='flex flex-col gap-4'>
       <p className='text-sm'>
         Signs as {signingKey.name} <span className='font-mono'>&lt;{signingKey.email}&gt;</span>.
-        Add this public key to your GitHub account as a GPG key. Until then, GitHub can&apos;t
-        verify the signed commits, and forkstack stops a rebase before it moves any branch.
+        Until this public key is on your GitHub account as a GPG key, forkstack stops a rebase
+        before it moves any branch.
       </p>
       <textarea
         readOnly
@@ -107,8 +104,8 @@ function KeyDetails({ signingKey }: { signingKey: PublicSigningKey }) {
       </div>
       <Form form={form} className='form-alert flex flex-col items-start gap-2 pt-2'>
         <p className='text-sm text-neutral-500'>
-          Deleting the key stops forkstack from signing. Remove it on GitHub too, so GitHub no
-          longer trusts it for new commits. You can create a new key afterwards.
+          Deleting the key stops forkstack from signing. Remove it on GitHub too, so it is no longer
+          trusted for new commits.
         </p>
         <button type='submit' className='btn-danger' disabled={form.pending}>
           <span className='i-lucide-trash-2' />

@@ -306,8 +306,7 @@ function EmptyState() {
       <span className='i-lucide-layers text-3xl text-neutral-500' />
       <h2 className='font-medium'>No stacks yet</h2>
       <p className='max-w-sm text-sm text-neutral-500'>
-        forkstack finds open pull requests from your forks that build on each other. Link them as a
-        stack to manage them here.
+        Link open pull requests from your forks that build on each other.
       </p>
       <Link href='/stacks/new' className='btn-solid mt-2'>
         <span className='i-lucide-search' />
