@@ -2,6 +2,7 @@ import type { PullRequest } from '@forkstack/core/discovery'
 import { useRouter } from '@void/react'
 import { Suspense, use, useState } from 'react'
 import type { ReactNode } from 'react'
+import { ErrorBoundary } from 'react-error-boundary'
 
 /** The repository a stack merges into, and the fork its branches live in. */
 export function StackRepo({ repo }: { repo: Pick<PullRequest, 'baseRepo' | 'headRepo'> }) {
@@ -231,13 +232,17 @@ export function ArchivedNotice({ deletesAt }: { deletesAt: string }) {
   )
 }
 
-/** Shows "Syncing with GitHub" until `data` resolves. */
+/** Shows "Syncing with GitHub" until `data` settles. */
+// The page shows what went wrong where `data` is used, so a failure only stops the spinner here.
 export function SyncStatus({ data }: { data: Promise<unknown> }) {
   return (
-    // oxlint-disable-next-line react-perf/jsx-no-jsx-as-prop -- Suspense takes its fallback as a prop, and the React Compiler memoizes it.
-    <Suspense fallback={<Syncing />}>
-      <Synced data={data} />
-    </Suspense>
+    // oxlint-disable-next-line react-perf/jsx-no-new-array-as-prop -- ErrorBoundary takes these as props, and the React Compiler memoizes them.
+    <ErrorBoundary resetKeys={[data]} fallback={null}>
+      {/* oxlint-disable-next-line react-perf/jsx-no-jsx-as-prop -- Suspense takes its fallback as a prop, and the React Compiler memoizes it. */}
+      <Suspense fallback={<Syncing />}>
+        <Synced data={data} />
+      </Suspense>
+    </ErrorBoundary>
   )
 }
 

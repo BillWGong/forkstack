@@ -2,6 +2,7 @@ import { Form, useForm } from '@void/react'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 
+import { renderFormSignInError } from '../../../src/components/github-sign-in.tsx'
 import type { PublicSigningKey } from '../../../src/signing-key.ts'
 import type { Props } from './signing.server.ts'
 
@@ -32,7 +33,11 @@ function CreateKey({ emails }: { emails: string[] }) {
   )
 
   return (
-    <Form form={form} className='form-alert flex flex-col items-start gap-3'>
+    <Form
+      form={form}
+      className='form-alert flex flex-col items-start gap-3'
+      renderError={renderFormSignInError('/settings/signing')}
+    >
       <label className='flex w-full flex-col gap-1.5 text-sm'>
         <span className='font-medium'>Committer email</span>
         <span className='text-neutral-500'>

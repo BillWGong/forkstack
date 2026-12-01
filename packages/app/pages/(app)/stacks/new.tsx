@@ -3,6 +3,10 @@ import { Form, Link, useForm } from '@void/react'
 import { Suspense, use, useState } from 'react'
 
 import {
+  GithubSignInBoundary,
+  renderFormSignInError
+} from '../../../src/components/github-sign-in.tsx'
+import {
   PendingIcon,
   PrStateIcon,
   Skeleton,
@@ -51,10 +55,12 @@ export default function NewStackPage({ cachedStacks, stacks, managed }: Props) {
         <SyncStatus data={stacks} />
       </div>
 
-      {/* oxlint-disable-next-line react-perf/jsx-no-jsx-as-prop -- Suspense takes its fallback as a prop, and the React Compiler memoizes it. */}
-      <Suspense fallback={<CachedCandidateList stacks={cachedStacks} query={query} />}>
-        <FreshCandidateList stacks={stacks} managed={managed} query={query} />
-      </Suspense>
+      <GithubSignInBoundary data={stacks} callbackURL='/stacks/new'>
+        {/* oxlint-disable-next-line react-perf/jsx-no-jsx-as-prop -- Suspense takes its fallback as a prop, and the React Compiler memoizes it. */}
+        <Suspense fallback={<CachedCandidateList stacks={cachedStacks} query={query} />}>
+          <FreshCandidateList stacks={stacks} managed={managed} query={query} />
+        </Suspense>
+      </GithubSignInBoundary>
     </div>
   )
 }
@@ -173,6 +179,7 @@ function CandidateRow({
       <Form
         form={form}
         className='form-alert flex shrink-0 flex-col items-start gap-2 sm:items-end'
+        renderError={renderFormSignInError('/stacks/new')}
       >
         {managed ? (
           <>

@@ -3,6 +3,7 @@ import type { PullRequest } from '@forkstack/core/discovery'
 import { env } from 'void/env'
 
 import { requireForkAdmin } from './fork-admin.ts'
+import { withGithubSignIn } from './github-sign-in.ts'
 import { fetchPrs, searchOpenPrs } from './github.ts'
 import { requirePushHook } from './push-hook.ts'
 import { addCachedSavedPrs } from './stack-cache.ts'
@@ -22,7 +23,10 @@ export async function linkStack(
   origin: string
 ): Promise<string | null> {
   // The stack is found again from GitHub, so only the user's own PRs are saved, in the order their commits show.
-  const [prs, saved] = await Promise.all([searchOpenPrs(token), listStacks(userId)])
+  const [prs, saved] = await Promise.all([
+    withGithubSignIn(searchOpenPrs(token)),
+    listStacks(userId)
+  ])
   const stack = discoverStacks(prs).find(
     stack => stack.map(pr => pr.id).join(',') === prIds.join(',')
   )
@@ -32,7 +36,7 @@ export async function linkStack(
   }
 
   // Checked on every binding, even with a hook in place, and before anything is saved or posted, so a failed setup leaves the stack unbound.
-  await requireForkAdmin(token, fork)
+  await withGithubSignIn(requireForkAdmin(token, fork))
   await requirePushHook(userId, fork, origin)
 
   const overlapping = saved.filter(existing => sharesPr(existing, stack))

@@ -6,6 +6,7 @@ import { requireAuth } from 'void/auth'
 
 import { getGithubToken } from '../../../src/account.ts'
 import { fetchCommitEmails } from '../../../src/commit-emails.ts'
+import { withGithubSignIn } from '../../../src/github-sign-in.ts'
 import {
   createSigningKey,
   deleteSigningKey,
@@ -54,5 +55,5 @@ export const actions = {
 export const head = defineHead(() => ({ title: 'Signing key' }))
 
 async function readCommitEmails(c: CloudContext, userId: string) {
-  return fetchCommitEmails(await getGithubToken(c, userId))
+  return withGithubSignIn(fetchCommitEmails(await getGithubToken(c, userId)))
 }

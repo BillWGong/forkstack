@@ -2,9 +2,10 @@ import type { PullRequest } from '@forkstack/core/discovery'
 import { Form, Link, useForm, useRouter } from '@void/react'
 import { Suspense, use, useEffect, useEffectEvent, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ErrorBoundary } from 'react-error-boundary'
+import { ErrorBoundary, useErrorBoundary } from 'react-error-boundary'
 import { connectLiveStream } from 'void/live/client'
 
+import { renderFormSignInError, SignInAgain } from '../../../../src/components/github-sign-in.tsx'
 import { ReauthorizeButton } from '../../../../src/components/reauthorize.tsx'
 import {
   LoadError,
@@ -14,6 +15,7 @@ import {
   PrRow,
   StackRepo
 } from '../../../../src/components/stack.tsx'
+import { needsGithubSignIn } from '../../../../src/github-sign-in.ts'
 import { RESTACK_TIMEOUT_MS } from '../../../../src/restack-status.ts'
 import type { RestackStatus } from '../../../../src/restack-status.ts'
 import type { Props } from './restack.server.ts'
@@ -117,11 +119,18 @@ function RebaseView({
   )
 }
 
+// The PRs are read with the visitor's own grant, author or maintainer, so whoever sees a rejected sign-in can fix it.
 function RebaseError({ stackId }: Pick<Props, 'stackId'>) {
+  const { error } = useErrorBoundary()
+
   return (
     <div className='flex flex-col gap-6'>
       <RebaseHeader stackId={stackId} />
-      <LoadError />
+      {needsGithubSignIn(error) ? (
+        <SignInAgain error={error} callbackURL={`/stacks/${stackId}/restack`} />
+      ) : (
+        <LoadError />
+      )}
     </div>
   )
 }
@@ -165,7 +174,11 @@ function RestackButton({
   )
 
   return (
-    <Form form={form} className='form-alert flex flex-col gap-2'>
+    <Form
+      form={form}
+      className='form-alert flex flex-col gap-2'
+      renderError={renderFormSignInError(`/stacks/${stackId}/restack`)}
+    >
       <button
         type='submit'
         className={solid ? 'btn-solid' : 'btn-outline'}

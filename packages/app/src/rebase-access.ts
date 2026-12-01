@@ -5,6 +5,7 @@ import { env } from 'void/env'
 import { kv } from 'void/kv'
 
 import { getGithubToken } from './account.ts'
+import { githubSignInRejected, isRejectedGithubGrant } from './github-sign-in.ts'
 import { fetchMaintainerEdits, fetchViewerPermission } from './github.ts'
 import { getStack } from './stack.ts'
 import type { StoredStack } from './stack.ts'
@@ -62,7 +63,11 @@ async function hasWriteAccess(c: CloudContext, userId: string, repo: string): Pr
     const access = WRITE_PERMISSIONS.has((await fetchViewerPermission(token, repo)) ?? '')
     await writeAccessByUser.put(key, access, { ttl: TTL_SECONDS })
     return access
-  } catch {
+  } catch (error) {
+    // A revoked grant says nothing about the visitor's permission, so they are asked to sign in again instead of told they can't rebase.
+    if (isRejectedGithubGrant(error)) {
+      throw githubSignInRejected()
+    }
     // No GitHub sign-in, or GitHub didn't answer. Without a reported permission, the visitor is not a maintainer.
     return false
   }

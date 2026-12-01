@@ -3,6 +3,7 @@ import { Form, Link, useForm } from '@void/react'
 import { Suspense, use, useId, useRef } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
 
+import { GithubSignInBoundary } from '../../src/components/github-sign-in.tsx'
 import {
   ArchivedNotice,
   PendingIcon,
@@ -16,6 +17,9 @@ import {
 import type { Props } from './dashboard.server.ts'
 
 type SavedStack = Props['saved'][number]
+
+// Marks a GitHub load as finished when no fresh PRs arrived, so skeletons do not stay up.
+const NO_FRESH_PRS: PullRequest[] = []
 
 // Archived stacks are left out of the counts and the empty state, since they need nothing from the user.
 export default function DashboardPage({ saved, cachedPrs, prs }: Props) {
@@ -48,10 +52,19 @@ export default function DashboardPage({ saved, cachedPrs, prs }: Props) {
 
       {active.length === 0 && <EmptyState />}
       {saved.length > 0 && (
-        // oxlint-disable-next-line react-perf/jsx-no-jsx-as-prop -- Suspense takes its fallback as a prop, and the React Compiler memoizes it.
-        <Suspense fallback={<StackList saved={saved} cachedPrs={cachedPrs} />}>
-          <FreshStackList saved={saved} cachedPrs={cachedPrs} prs={prs} />
-        </Suspense>
+        // The stacks come from the database, so they stay listed with the PRs from the last visit when GitHub rejects the sign-in.
+        // `freshPrs={[]}` marks the load as finished, so a stack with no cached PRs does not keep a loading placeholder.
+        <GithubSignInBoundary
+          data={prs}
+          callbackURL='/dashboard'
+          // oxlint-disable-next-line react-perf/jsx-no-jsx-as-prop -- the boundary takes its fallback as a prop, and the React Compiler memoizes it.
+          fallback={<StackList saved={saved} cachedPrs={cachedPrs} freshPrs={NO_FRESH_PRS} />}
+        >
+          {/* oxlint-disable-next-line react-perf/jsx-no-jsx-as-prop -- Suspense takes its fallback as a prop, and the React Compiler memoizes it. */}
+          <Suspense fallback={<StackList saved={saved} cachedPrs={cachedPrs} />}>
+            <FreshStackList saved={saved} cachedPrs={cachedPrs} prs={prs} />
+          </Suspense>
+        </GithubSignInBoundary>
       )}
     </div>
   )

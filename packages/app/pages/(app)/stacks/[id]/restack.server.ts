@@ -5,6 +5,7 @@ import { requireAuth } from 'void/auth'
 import type { PageParams } from 'void/routes'
 
 import { getGithubToken } from '../../../../src/account.ts'
+import { withGithubSignIn } from '../../../../src/github-sign-in.ts'
 import { fetchPrs } from '../../../../src/github.ts'
 import { findRebasableStack } from '../../../../src/rebase-access.ts'
 import { readRestackStatus, requestRestack } from '../../../../src/restack-job.ts'
@@ -23,6 +24,7 @@ export const loader = defineHandler(async c => {
   const stack = await findRebasableStack(c, user.id, stackId)
 
   // A missing GitHub sign-in sends a 401, so it is checked before the page starts streaming.
+  // A revoked grant still has a stored token, and only shows when GitHub rejects it in `github` below.
   const [token, status] = await Promise.all([
     getGithubToken(c, user.id),
     readRestackStatus(stack.id)
@@ -39,11 +41,9 @@ export const loader = defineHandler(async c => {
         : null,
     // After an action this keeps its last value, so the page refreshes once a rebase finishes.
     github: defer(async () => {
+      const prIds = stack.prs.map(pr => pr.id)
       const [prs, options] = await Promise.all([
-        fetchPrs(
-          token,
-          stack.prs.map(pr => pr.id)
-        ),
+        withGithubSignIn(fetchPrs(token, prIds)),
         fetchRebaseOptions(stack)
       ])
       return { prs, options }

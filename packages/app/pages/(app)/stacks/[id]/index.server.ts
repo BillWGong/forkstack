@@ -5,6 +5,7 @@ import type { InferProps } from 'void'
 import { getUser } from 'void/auth'
 import type { PageParams } from 'void/routes'
 
+import { needsGithubSignIn } from '../../../../src/github-sign-in.ts'
 import { canRebase } from '../../../../src/rebase-access.ts'
 import { readRestackStatus, restackIfMerged } from '../../../../src/restack-job.ts'
 import { archiveIfMerged, deletionDate } from '../../../../src/stack-archive.ts'
@@ -49,7 +50,7 @@ export const loader = defineHandler(async c => {
       const [options, status, rebasable] = await Promise.all([
         fetchRebaseOptions(stack),
         readRestackStatus(stackId),
-        user ? canRebase(c, user.id, stack) : false
+        user ? canRebase(c, user.id, stack).catch(hideOnSignIn) : false
       ])
 
       return {
@@ -60,6 +61,15 @@ export const loader = defineHandler(async c => {
     })
   }
 })
+
+// The stack is public, so a visitor whose GitHub grant was revoked still sees it, only without the rebase button.
+// The rebase page asks them to sign in again.
+function hideOnSignIn(error: unknown): false {
+  if (needsGithubSignIn(error)) {
+    return false
+  }
+  throw error
+}
 
 export const head = defineHead<Props>((_c, { repo }) => ({
   title: `Stack · ${repo.baseRepo}`

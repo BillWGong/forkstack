@@ -5,6 +5,7 @@ import type { InferProps } from 'void'
 import { requireAuth } from 'void/auth'
 
 import { getGithubToken } from '../../src/account.ts'
+import { withGithubSignIn } from '../../src/github-sign-in.ts'
 import { fetchPrs } from '../../src/github.ts'
 import { findOwnStack } from '../../src/own-stack.ts'
 import { deletionDate } from '../../src/stack-archive.ts'
@@ -29,9 +30,11 @@ export const loader = defineHandler(async c => {
     // PRs from the last visit fill the first screen while GitHub answers.
     cachedPrs,
     prs: defer(async () => {
-      const prs = await fetchPrs(
-        await tokenPromise,
-        saved.flatMap(stack => stack.prs.map(pr => pr.id))
+      const prs = await withGithubSignIn(
+        fetchPrs(
+          await tokenPromise,
+          saved.flatMap(stack => stack.prs.map(pr => pr.id))
+        )
       )
       await cacheSavedPrs(user.id, prs)
       return prs

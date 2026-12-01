@@ -1,12 +1,13 @@
 import { accountTable } from '@auth-schema'
 import { request } from '@octokit/request'
-import { RequestError } from '@octokit/request-error'
 import { symmetricDecrypt } from 'better-auth/crypto'
 import { HTTPException } from 'hono/http-exception'
 import type { CloudContext } from 'void'
 import { getAuth } from 'void/auth'
 import { and, db, eq } from 'void/db'
 import { env } from 'void/env'
+
+import { GITHUB_SIGN_IN_MISSING, isRejectedGithubGrant } from './github-sign-in.ts'
 
 // The secret Void gives Better Auth in development, when BETTER_AUTH_SECRET is unset.
 const DEV_AUTH_SECRET = 'void-dev-better-auth-secret-1234567890'
@@ -27,7 +28,7 @@ export async function getGithubId(userId: string): Promise<string | null> {
 export async function getGithubToken(c: CloudContext, userId: string): Promise<string> {
   const account = await findGithubAccount(userId)
   if (!account) {
-    throw new HTTPException(401, { message: 'Sign in with GitHub to continue.' })
+    throw new HTTPException(401, { message: GITHUB_SIGN_IN_MISSING })
   }
 
   const { accessToken } = await getAuth(c).api.getAccessToken({
@@ -62,7 +63,7 @@ export async function isGithubTokenActive(token: string): Promise<boolean> {
     await request('GET /user', { headers: { authorization: `token ${token}` } })
     return true
   } catch (error) {
-    if (error instanceof RequestError && error.status === 401) {
+    if (isRejectedGithubGrant(error)) {
       return false
     }
     throw error

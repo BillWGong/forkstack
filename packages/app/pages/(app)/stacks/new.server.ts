@@ -7,6 +7,7 @@ import { requireAuth } from 'void/auth'
 
 import { getGithubToken } from '../../../src/account.ts'
 import { keepAdminStacks } from '../../../src/fork-admin.ts'
+import { withGithubSignIn } from '../../../src/github-sign-in.ts'
 import { searchOpenPrs } from '../../../src/github.ts'
 import { cacheStacks, readCachedStacks } from '../../../src/stack-cache.ts'
 import { excludeSaved, linkStack } from '../../../src/stack-link.ts'
@@ -25,11 +26,11 @@ export const loader = defineHandler(async c => {
   // Only stacks in forks the user administers can be linked, so the others are left out.
   const tokenPromise = getGithubToken(c, user.id)
   const savedPromise = listStacks(user.id)
-  const stacksPromise = Promise.all([
-    tokenPromise,
-    tokenPromise.then(searchOpenPrs),
-    savedPromise
-  ]).then(([token, prs, saved]) => keepAdminStacks(token, excludeSaved(discoverStacks(prs), saved)))
+  const stacksPromise = withGithubSignIn(
+    Promise.all([tokenPromise, tokenPromise.then(searchOpenPrs), savedPromise]).then(
+      ([token, prs, saved]) => keepAdminStacks(token, excludeSaved(discoverStacks(prs), saved))
+    )
+  )
 
   const [saved, cachedStacks] = await Promise.all([savedPromise, readCachedStacks(user.id)])
 
