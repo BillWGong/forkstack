@@ -1,5 +1,6 @@
 import { discoverStacks } from '@forkstack/core/discovery'
 import type { PullRequest } from '@forkstack/core/discovery'
+import { nextMembers } from '@forkstack/core/members'
 import { env } from 'void/env'
 
 import { requireForkAdmin } from './fork-admin.ts'
@@ -13,7 +14,7 @@ import type { StoredStack } from './stack.ts'
 
 // Shared by the "Find stacks" page and the CLI's API, so both save stacks the same way.
 // Returns the stack's ID, or `null` when GitHub doesn't show these PRs as a stack, in this order.
-// Adding a PR to a stack that is already saved keeps that stack's ID.
+// Changing the PRs of a stack that is already saved keeps that stack's ID.
 // `token` is the user's stored GitHub grant, for the CLI too, so the checks see the access the user granted forkstack.
 // `origin` is this deployment's, where the fork's push webhook delivers.
 export async function linkStack(
@@ -47,11 +48,7 @@ export async function linkStack(
   }
 
   if (overlapping.length === 1) {
-    const existing = overlapping[0]
-    if (existing.prs.map(pr => pr.id).join(',') === prIds.join(',')) {
-      return existing.id
-    }
-    return extendStack(userId, existing, stack)
+    return updateStack(userId, token, overlapping[0], stack)
   }
 
   // The database is saved first, since it is the source of truth, then the markers go on GitHub.
@@ -62,19 +59,36 @@ export async function linkStack(
   return id
 }
 
-async function extendStack(
+async function updateStack(
   userId: string,
+  token: string,
   existing: StoredStack,
   stack: PullRequest[]
 ): Promise<string> {
-  const nextIds = new Set(stack.map(pr => pr.id))
+  const saved = await withGithubSignIn(
+    fetchPrs(
+      token,
+      existing.prs.map(pr => pr.id)
+    )
+  )
+  const members = nextMembers(saved, stack)
+  if (sameIds(existing.prs, members)) {
+    return existing.id
+  }
+
+  const nextIds = new Set(members.map(pr => pr.id))
   const removed = existing.prs.filter(pr => !nextIds.has(pr.id))
   // The row is updated, not deleted, so a failed marker write still leaves the original URL working.
-  await replaceStackPrs(existing, stack)
+  // Comments on PRs that stay are edited in place, so they keep their spot in each PR's timeline.
+  await replaceStackPrs(existing, members)
   await unmarkPrs(removed)
-  await markPrs(stack, existing.id)
-  await addCachedSavedPrs(userId, stack)
+  await markPrs(members, existing.id)
+  await addCachedSavedPrs(userId, members)
   return existing.id
+}
+
+function sameIds(a: { id: string }[], b: { id: string }[]) {
+  return a.map(pr => pr.id).join(',') === b.map(pr => pr.id).join(',')
 }
 
 function sharesPr(existing: StoredStack, stack: PullRequest[]) {
