@@ -10,7 +10,7 @@ import { keepAdminStacks } from '../../../src/fork-admin.ts'
 import { withGithubSignIn } from '../../../src/github-sign-in.ts'
 import { searchOpenPrs } from '../../../src/github.ts'
 import { cacheStacks, readCachedStacks } from '../../../src/stack-cache.ts'
-import { excludeSaved, linkStack } from '../../../src/stack-link.ts'
+import { excludeSaved, findLinkCandidates, linkStack } from '../../../src/stack-link.ts'
 import { fetchBotComments } from '../../../src/stack-markers.ts'
 import { listStacks } from '../../../src/stack.ts'
 
@@ -24,11 +24,13 @@ export const loader = defineHandler(async c => {
   // Both GitHub requests are deferred so the page renders at once. The search returns commits, so stacks show right after it.
   // The second request reads the bot's comments for forkstack markers, so managed stacks are recognized even if the database is lost.
   // Only stacks in forks the user administers can be linked, so the others are left out.
+  // A saved stack whose PRs changed on GitHub is listed again, so linking it updates the stack in place.
   const tokenPromise = getGithubToken(c, user.id)
   const savedPromise = listStacks(user.id)
   const stacksPromise = withGithubSignIn(
     Promise.all([tokenPromise, tokenPromise.then(searchOpenPrs), savedPromise]).then(
-      ([token, prs, saved]) => keepAdminStacks(token, excludeSaved(discoverStacks(prs), saved))
+      async ([token, prs, saved]) =>
+        findLinkCandidates(token, await keepAdminStacks(token, discoverStacks(prs)), saved)
     )
   )
 
@@ -36,17 +38,22 @@ export const loader = defineHandler(async c => {
 
   return {
     // Stacks from the last visit fill the first screen while GitHub answers.
-    cachedStacks: cachedStacks && excludeSaved(cachedStacks, saved),
+    // Updates need the saved PRs read fresh from GitHub, so the cache only shows new stacks.
+    cachedStacks:
+      cachedStacks && excludeSaved(cachedStacks, saved).map(prs => ({ prs, update: null })),
     stacks: defer(async () => {
       const stacks = await stacksPromise
-      await cacheStacks(user.id, stacks)
+      await cacheStacks(
+        user.id,
+        stacks.map(stack => stack.prs)
+      )
       return stacks
     }),
     // Aligned with `stacks`: entry `i` tells whether stack `i` is already managed by forkstack.
     managed: defer(async () => {
       const stacks = await stacksPromise
-      const comments = await fetchBotComments(stacks.flat())
-      return stacks.map(stack => isManaged(stack, comments))
+      const comments = await fetchBotComments(stacks.flatMap(stack => stack.prs))
+      return stacks.map(stack => isManaged(stack.prs, comments))
     })
   }
 })

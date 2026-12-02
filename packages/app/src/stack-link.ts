@@ -40,18 +40,101 @@ export async function linkStack(
   await withGithubSignIn(requireForkAdmin(token, fork))
   await requirePushHook(userId, fork, origin)
 
+  const match = matchSaved(stack, saved)
+  switch (match.kind) {
+    case 'new': {
+      return addStack(userId, stack)
+    }
+    case 'update': {
+      return updateStack(userId, token, match.existing, stack)
+    }
+    // The PRs are in several saved stacks, or in an archived one.
+    default: {
+      return null
+    }
+  }
+}
+
+export interface LinkCandidate {
+  /** The stack as GitHub shows it, bottom to top. */
+  prs: PullRequest[]
+  /** What linking changes in the saved stack that shares these PRs, or `null` for a new stack. */
+  update: StackUpdate | null
+}
+
+export interface StackUpdate {
+  /** Numbers of the PRs that join the stack. */
+  added: number[]
+  /** Numbers of the PRs that leave the stack. */
+  removed: number[]
+}
+
+// The stacks the "Find stacks" page offers: new ones, and saved ones whose PRs changed on GitHub, such as a new PR on top.
+// Saved stacks that already match GitHub are left out, since linking them changes nothing.
+export async function findLinkCandidates(
+  token: string,
+  stacks: PullRequest[][],
+  saved: StoredStack[]
+): Promise<LinkCandidate[]> {
+  const matches = stacks.map(stack => matchSaved(stack, saved))
+  // One request reads the saved PRs of every possible update, since merged PRs are not in the search.
+  const savedPrs = await fetchPrs(
+    token,
+    matches.flatMap(match => (match.kind === 'update' ? match.existing.prs.map(pr => pr.id) : []))
+  )
+
+  const candidates: LinkCandidate[] = []
+  for (const [index, stack] of stacks.entries()) {
+    const match = matches[index]
+    switch (match.kind) {
+      case 'new': {
+        candidates.push({ prs: stack, update: null })
+        break
+      }
+      case 'update': {
+        const before = savedPrs.filter(pr => match.existing.prs.some(saved => saved.id === pr.id))
+        const members = nextMembers(before, stack)
+        if (!sameIds(match.existing.prs, members)) {
+          candidates.push({ prs: stack, update: describeUpdate(before, members) })
+        }
+        break
+      }
+      // `linkStack` refuses these PRs, so they are not offered.
+      case 'conflict': {
+        break
+      }
+    }
+  }
+  return candidates
+}
+
+type SavedMatch = { kind: 'new' } | { kind: 'update'; existing: StoredStack } | { kind: 'conflict' }
+
+// A PR can only be in one stack, so a stack GitHub shows updates the saved stack it shares PRs with.
+// Two saved stacks claiming these PRs is left for the user to sort out.
+// An archived stack is a finished record, so a new group of PRs does not reopen it.
+function matchSaved(stack: PullRequest[], saved: StoredStack[]): SavedMatch {
   const overlapping = saved.filter(existing => sharesPr(existing, stack))
-  // A PR can only be in one stack. Two saved stacks claiming these PRs is left for the caller to sort out.
-  // An archived stack is a finished record, so a new group of PRs does not reopen it.
-  if (overlapping.length > 1 || (overlapping.length === 1 && overlapping[0].archivedAt)) {
-    return null
+  if (overlapping.length === 0) {
+    return { kind: 'new' }
   }
-
-  if (overlapping.length === 1) {
-    return updateStack(userId, token, overlapping[0], stack)
+  if (overlapping.length > 1 || overlapping[0].archivedAt) {
+    return { kind: 'conflict' }
   }
+  return { kind: 'update', existing: overlapping[0] }
+}
 
-  // The database is saved first, since it is the source of truth, then the markers go on GitHub.
+function describeUpdate(before: PullRequest[], after: PullRequest[]): StackUpdate {
+  const beforeIds = new Set(before.map(pr => pr.id))
+  const afterIds = new Set(after.map(pr => pr.id))
+  return {
+    added: after.filter(pr => !beforeIds.has(pr.id)).map(pr => pr.number),
+    removed: before.filter(pr => !afterIds.has(pr.id)).map(pr => pr.number)
+  }
+}
+
+// The database is saved first, since it is the source of truth, then the markers go on GitHub.
+async function addStack(userId: string, stack: PullRequest[]): Promise<string> {
   const id = await createStack(userId, stack)
   await markPrs(stack, id)
   // The dashboard renders the new stack from the cache before GitHub answers.
@@ -124,7 +207,7 @@ export async function unlinkPrs(stack: StoredStack, prIds: string[]): Promise<vo
   await syncMarkers(stack.id, prs)
 }
 
-// A PR can only be in one stack, so possible stacks that share a PR with a saved stack are left out.
+// The cache fills the first screen before the saved PRs are read, so it only shows stacks that share no PR with a saved stack.
 export function excludeSaved(stacks: PullRequest[][], saved: StoredStack[]): PullRequest[][] {
   const savedIds = new Set(saved.flatMap(stack => stack.prs.map(pr => pr.id)))
   return stacks.filter(stack => !stack.some(pr => savedIds.has(pr.id)))

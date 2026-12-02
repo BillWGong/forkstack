@@ -14,12 +14,16 @@ import {
   SyncStatus
 } from '../../../src/components/stack.tsx'
 import { GitHubIcon } from '../../../src/icons/github.tsx'
+import type { LinkCandidate, StackUpdate } from '../../../src/stack-link.ts'
 import type { Props } from './new.server.ts'
 
 // A stack keeps its index in the loader's list, since `managed` is aligned with that list.
-interface Candidate {
-  prs: PullRequest[]
-  index: number
+type Candidate = LinkCandidate & { index: number }
+
+// Linking a stack that is saved already updates it, keeping its link and comments.
+const ACTIONS = {
+  link: { icon: 'i-lucide-link', label: 'Link', pendingLabel: 'Linking' },
+  update: { icon: 'i-lucide-refresh-cw', label: 'Update', pendingLabel: 'Updating' }
 }
 
 export default function NewStackPage({ cachedStacks, stacks, managed }: Props) {
@@ -35,7 +39,7 @@ export default function NewStackPage({ cachedStacks, stacks, managed }: Props) {
         <h1 className='text-2xl font-semibold'>Link a stack</h1>
         <p className='max-w-2xl text-sm text-neutral-500'>
           Linking adds a comment to each pull request, and a push webhook to the fork so forkstack
-          sees new commits.
+          sees new commits. A linked stack shows up here again when its pull requests change.
         </p>
       </header>
 
@@ -64,7 +68,7 @@ export default function NewStackPage({ cachedStacks, stacks, managed }: Props) {
   )
 }
 
-function CachedCandidateList({ stacks, query }: { stacks: PullRequest[][] | null; query: string }) {
+function CachedCandidateList({ stacks, query }: { stacks: LinkCandidate[] | null; query: string }) {
   return stacks ? <CandidateList stacks={stacks} query={query} /> : <CandidateListSkeleton />
 }
 
@@ -82,7 +86,7 @@ function CandidateList({
   managed,
   query
 }: {
-  stacks: PullRequest[][]
+  stacks: LinkCandidate[]
   managed?: Props['managed']
   query: string
 }) {
@@ -91,7 +95,7 @@ function CandidateList({
   }
 
   const candidates = stacks
-    .map((prs, index) => ({ prs, index }))
+    .map((stack, index) => ({ ...stack, index }))
     .filter(candidate => matches(candidate.prs, query))
 
   return (
@@ -142,6 +146,7 @@ function CandidateRow({
     { prIds: candidate.prs.map(pr => pr.id) },
     { throwOnError: false }
   )
+  const action = candidate.update ? ACTIONS.update : ACTIONS.link
 
   return (
     <li
@@ -183,13 +188,16 @@ function CandidateRow({
         {managed ? (
           <>
             <button type='submit' className='btn-outline' disabled={form.pending}>
-              <PendingIcon pending={form.pending} icon='i-lucide-link' />
-              {form.pending ? 'Linking' : 'Link'}
+              <PendingIcon pending={form.pending} icon={action.icon} />
+              {form.pending ? action.pendingLabel : action.label}
             </button>
-            {}
-            <Suspense fallback={null}>
-              <ManagedNote managed={managed} index={candidate.index} />
-            </Suspense>
+            {candidate.update ? (
+              <UpdateNote update={candidate.update} />
+            ) : (
+              <Suspense fallback={null}>
+                <ManagedNote managed={managed} index={candidate.index} />
+              </Suspense>
+            )}
           </>
         ) : (
           <Skeleton className='h-8 w-20' />
@@ -204,6 +212,26 @@ function ManagedNote({ managed, index }: { managed: Props['managed']; index: num
     return null
   }
   return <p className='text-xs text-neutral-500'>Already has forkstack comments</p>
+}
+
+// Such as "Adds #14 · Removes #12". A stack whose PRs only moved has nothing to add or remove.
+function UpdateNote({ update }: { update: StackUpdate }) {
+  const changes: string[] = []
+  if (update.added.length > 0) {
+    changes.push(`Adds ${refs(update.added)}`)
+  }
+  if (update.removed.length > 0) {
+    changes.push(`Removes ${refs(update.removed)}`)
+  }
+  if (changes.length === 0) {
+    changes.push('Reorders the stack')
+  }
+
+  return <p className='text-xs text-neutral-500'>{changes.join(' · ')}</p>
+}
+
+function refs(numbers: number[]) {
+  return numbers.map(number => `#${number}`).join(' ')
 }
 
 function EmptyState() {
