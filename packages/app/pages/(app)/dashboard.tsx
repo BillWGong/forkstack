@@ -14,6 +14,7 @@ import {
   StackRepo,
   SyncStatus
 } from '../../src/components/stack.tsx'
+import { rememberHistoryOpen } from '../../src/history-cookie.ts'
 import type { Props } from './dashboard.server.ts'
 
 type SavedStack = Props['saved'][number]
@@ -22,7 +23,7 @@ type SavedStack = Props['saved'][number]
 const NO_FRESH_PRS: PullRequest[] = []
 
 // Archived stacks are left out of the counts and the empty state, since they need nothing from the user.
-export default function DashboardPage({ saved, cachedPrs, prs }: Props) {
+export default function DashboardPage({ saved, historyOpen, cachedPrs, prs }: Props) {
   const active = saved.filter(stack => !stack.deletesAt)
   const prCount = active.reduce((count, stack) => count + stack.prIds.length, 0)
 
@@ -57,12 +58,26 @@ export default function DashboardPage({ saved, cachedPrs, prs }: Props) {
         <GithubSignInBoundary
           data={prs}
           callbackURL='/dashboard'
-          // oxlint-disable-next-line react-perf/jsx-no-jsx-as-prop -- the boundary takes its fallback as a prop, and the React Compiler memoizes it.
-          fallback={<StackList saved={saved} cachedPrs={cachedPrs} freshPrs={NO_FRESH_PRS} />}
+          fallback={
+            // oxlint-disable-next-line react-perf/jsx-no-jsx-as-prop -- the boundary takes its fallback as a prop, and the React Compiler memoizes it.
+            <StackList
+              saved={saved}
+              historyOpen={historyOpen}
+              cachedPrs={cachedPrs}
+              freshPrs={NO_FRESH_PRS}
+            />
+          }
         >
-          {/* oxlint-disable-next-line react-perf/jsx-no-jsx-as-prop -- Suspense takes its fallback as a prop, and the React Compiler memoizes it. */}
-          <Suspense fallback={<StackList saved={saved} cachedPrs={cachedPrs} />}>
-            <FreshStackList saved={saved} cachedPrs={cachedPrs} prs={prs} />
+          <Suspense
+            // oxlint-disable-next-line react-perf/jsx-no-jsx-as-prop -- Suspense takes its fallback as a prop, and the React Compiler memoizes it.
+            fallback={<StackList saved={saved} historyOpen={historyOpen} cachedPrs={cachedPrs} />}
+          >
+            <FreshStackList
+              saved={saved}
+              historyOpen={historyOpen}
+              cachedPrs={cachedPrs}
+              prs={prs}
+            />
           </Suspense>
         </GithubSignInBoundary>
       )}
@@ -76,19 +91,29 @@ interface StackSources {
   freshPrs?: PullRequest[]
 }
 
-function FreshStackList({ prs, ...props }: Pick<Props, 'saved' | 'cachedPrs' | 'prs'>) {
+function FreshStackList({
+  prs,
+  ...props
+}: Pick<Props, 'saved' | 'historyOpen' | 'cachedPrs' | 'prs'>) {
   return <StackList {...props} freshPrs={use(prs)} />
 }
 
-// Stacks whose PRs all merged move to the history, until forkstack deletes them. It starts closed, so it stays out of the way.
-function StackList(props: StackSources & { saved: SavedStack[] }) {
+// Stacks whose PRs all merged move to the history, until forkstack deletes them. It starts closed, so it stays out of the way, and then remembers the user's choice.
+function StackList({
+  historyOpen,
+  ...props
+}: StackSources & { saved: SavedStack[]; historyOpen: boolean }) {
   const archived = props.saved.filter(stack => stack.deletesAt).length
 
   return (
     <>
       {archived < props.saved.length && <StackCards {...props} archived={false} />}
       {archived > 0 && (
-        <details className='group'>
+        <details
+          className='group'
+          open={historyOpen}
+          onToggle={event => rememberHistoryOpen(event.currentTarget.open)}
+        >
           <summary className='flex cursor-pointer list-none items-center gap-2 text-sm text-neutral-500 hover:text-current [&::-webkit-details-marker]:hidden'>
             <span className='i-lucide-chevron-right transition-transform group-open:rotate-90' />
             <span className='i-lucide-history' />

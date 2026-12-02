@@ -1,3 +1,4 @@
+import { getCookie } from 'hono/cookie'
 import { HTTPException } from 'hono/http-exception'
 import * as v from 'valibot'
 import { defer, defineHandler, defineHead } from 'void'
@@ -7,11 +8,13 @@ import { requireAuth } from 'void/auth'
 import { getGithubToken } from '../../src/account.ts'
 import { withGithubSignIn } from '../../src/github-sign-in.ts'
 import { fetchPrs } from '../../src/github.ts'
+import { HISTORY_COOKIE } from '../../src/history-cookie.ts'
 import { findOwnStack } from '../../src/own-stack.ts'
 import { deletionDate } from '../../src/stack-archive.ts'
 import { cacheSavedPrs, readCachedSavedPrs } from '../../src/stack-cache.ts'
 import { unlinkPrs, unlinkStack } from '../../src/stack-link.ts'
 import { listStacks } from '../../src/stack.ts'
+import type { StoredStack } from '../../src/stack.ts'
 
 export type Props = InferProps<typeof loader>
 
@@ -22,11 +25,14 @@ export const loader = defineHandler(async c => {
 
   return {
     // The page builds its stacks from these database rows, so they are right on the first render and right after each action.
-    saved: saved.map(stack => ({
+    // Stacks stay newest first, and the history lists the latest archived first.
+    saved: saved.toSorted(byArchivedAtDesc).map(stack => ({
       id: stack.id,
       prIds: stack.prs.map(pr => pr.id),
       deletesAt: deletionDate(stack)
     })),
+    // Read on the server, so the history renders open or closed without a flash.
+    historyOpen: getCookie(c, HISTORY_COOKIE) === 'open',
     // PRs from the last visit fill the first screen while GitHub answers.
     cachedPrs,
     prs: defer(async () => {
@@ -41,6 +47,11 @@ export const loader = defineHandler(async c => {
     })
   }
 })
+
+// Active stacks share a time of 0, and the sort is stable, so they keep their order.
+function byArchivedAtDesc(a: StoredStack, b: StoredStack) {
+  return (b.archivedAt?.getTime() ?? 0) - (a.archivedAt?.getTime() ?? 0)
+}
 
 // Each action saves to the database first, since it is the source of truth, then updates the markers on GitHub.
 export const actions = {

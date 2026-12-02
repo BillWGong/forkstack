@@ -1,6 +1,6 @@
 import type { PullRequest } from '@forkstack/core/discovery'
 import { stackPrTable, stackTable } from '@schema'
-import { and, asc, db, eq, inArray, isNull, lte } from 'void/db'
+import { and, asc, db, desc, eq, inArray, isNull, lte } from 'void/db'
 import type { SQL } from 'void/db'
 
 export interface StoredStack {
@@ -20,6 +20,7 @@ export interface StoredPr {
   commentId: string | null
 }
 
+// Newest first, so the stack the user just linked is on top.
 export function listStacks(userId: string): Promise<StoredStack[]> {
   return queryStacks(eq(stackTable.userId, userId))
 }
@@ -111,7 +112,7 @@ async function queryStacks(where: SQL): Promise<StoredStack[]> {
     .from(stackTable)
     .innerJoin(stackPrTable, eq(stackPrTable.stackId, stackTable.id))
     .where(where)
-    .orderBy(asc(stackTable.createdAt), asc(stackPrTable.position))
+    .orderBy(desc(stackTable.createdAt), asc(stackPrTable.position))
 
   const stacks = new Map<string, StoredStack>()
   for (const row of rows) {
