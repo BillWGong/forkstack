@@ -62,6 +62,11 @@ function ChangeRow({ layer: { pr, change } }: { layer: LayerChange }) {
   )
 }
 
+// A stack that only needs a rebase keeps every PR.
+export function hasChanges(layers: LayerChange[]): boolean {
+  return layers.some(layer => layer.change !== 'kept')
+}
+
 // Such as "Adds #14 · Removes #12". A stack whose PRs only moved has nothing to add or remove.
 export function describeChanges(layers: LayerChange[]): string {
   const added = refs(layers, 'added')

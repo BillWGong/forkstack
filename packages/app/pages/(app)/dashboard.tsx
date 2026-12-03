@@ -1,17 +1,12 @@
 import type { PullRequest } from '@forkstack/core/discovery'
-import { Form, Link, useForm } from '@void/react'
-import { Suspense, use, useEffect, useId, useRef, useState } from 'react'
-import type { ComponentProps, ReactNode } from 'react'
+import { Link, useForm } from '@void/react'
+import { Suspense, use, useEffect, useState } from 'react'
 import { fetch } from 'void/client'
 
-import {
-  GithubSignInBoundary,
-  renderFormSignInError
-} from '../../src/components/github-sign-in.tsx'
-import { describeChanges, StackChanges } from '../../src/components/stack-changes.tsx'
+import { ConfirmButton } from '../../src/components/confirm-button.tsx'
+import { GithubSignInBoundary } from '../../src/components/github-sign-in.tsx'
 import {
   ArchivedNotice,
-  PendingIcon,
   PrList,
   PrListSkeleton,
   PrRow,
@@ -19,8 +14,9 @@ import {
   StackRepo,
   SyncStatus
 } from '../../src/components/stack.tsx'
+import { UpdateButton } from '../../src/components/update-button.tsx'
 import { rememberHistoryOpen } from '../../src/history-cookie.ts'
-import type { DashboardUpdate } from '../../src/stack-update.ts'
+import type { ConfirmableUpdate } from '../../src/stack-update.ts'
 import type { Props } from './dashboard.server.ts'
 
 type SavedStack = Props['saved'][number]
@@ -103,8 +99,8 @@ export default function DashboardPage({ saved, historyOpen, cachedPrs, prs }: Pr
 
 // Not a deferred prop: the page only becomes interactive once every deferred prop has arrived, and this check is slow.
 // The check runs again when an action changes the saved stacks. If it fails, the page works without Update buttons.
-function useStackUpdates(saved: SavedStack[]): DashboardUpdate[] | null {
-  const [checked, setChecked] = useState<{ saved: SavedStack[]; updates: DashboardUpdate[] }>()
+function useStackUpdates(saved: SavedStack[]): ConfirmableUpdate[] | null {
+  const [checked, setChecked] = useState<{ saved: SavedStack[]; updates: ConfirmableUpdate[] }>()
 
   useEffect(() => {
     let current = true
@@ -128,7 +124,7 @@ interface StackSources {
   /** PRs fresh from GitHub, or `undefined` while the cache fills the page. */
   freshPrs?: PullRequest[]
   /** The stacks to update, or `null` while they are checked. */
-  updates: DashboardUpdate[] | null
+  updates: ConfirmableUpdate[] | null
 }
 
 function FreshStackList({
@@ -238,7 +234,7 @@ function UpdateButtons({
   updates
 }: {
   stackId: string
-  updates: DashboardUpdate[] | null
+  updates: ConfirmableUpdate[] | null
 }) {
   if (!updates) {
     return <Skeleton className='h-8 w-24' />
@@ -246,63 +242,9 @@ function UpdateButtons({
 
   return updates
     .filter(update => update.stackId === stackId)
-    .map(update => <UpdateButton key={update.prIds.join(',')} update={update} />)
-}
-
-const UPDATE_KINDS = {
-  update: {
-    action: '/dashboard?updateStack',
-    icon: 'i-lucide-refresh-cw',
-    title: 'Update this stack?',
-    confirmLabel: 'Update stack',
-    pendingLabel: 'Updating'
-  },
-  rebase: {
-    action: '/dashboard?rebaseAndUpdateStack',
-    icon: 'i-lucide-git-pull-request-arrow',
-    title: 'Rebase and update this stack?',
-    confirmLabel: 'Rebase & Update',
-    pendingLabel: 'Starting rebase'
-  }
-} as const
-
-export function UpdateButton({ update }: { update: DashboardUpdate }) {
-  const { action, icon, title, confirmLabel, pendingLabel } = UPDATE_KINDS[update.kind]
-  const form = useForm(
-    action,
-    { stackId: update.stackId, prIds: update.prIds },
-    { throwOnError: false }
-  )
-
-  return (
-    <ConfirmButton
-      form={form}
-      kind='update'
-      icon={icon}
-      label='Update'
-      title={title}
-      confirmLabel={confirmLabel}
-      pendingLabel={pendingLabel}
-      // oxlint-disable-next-line react-perf/jsx-no-jsx-as-prop -- the preview goes below the text, and the React Compiler memoizes it.
-      preview={<StackChanges layers={update.layers} />}
-    >
-      <UpdateText update={update} />
-    </ConfirmButton>
-  )
-}
-
-function UpdateText({ update }: { update: DashboardUpdate }) {
-  const changes = update.layers.some(layer => layer.change !== 'kept')
-
-  return (
-    <>
-      {update.kind === 'rebase' &&
-        'A pull request lower in this stack has new commits. forkstack rebases the ones above onto them and force-pushes their branches. '}
-      {(update.kind === 'update' || changes) &&
-        `${describeChanges(update.layers)}. A pull request that leaves the stack loses its forkstack comment, but stays on GitHub. `}
-      The stack keeps its link and comments.
-    </>
-  )
+    .map(update => (
+      <UpdateButton key={update.prIds.join(',')} update={update} callbackURL='/dashboard' />
+    ))
 }
 
 function UnlinkButton({ stackId }: { stackId: string }) {
@@ -311,6 +253,7 @@ function UnlinkButton({ stackId }: { stackId: string }) {
   return (
     <ConfirmButton
       form={form}
+      callbackURL='/dashboard'
       icon='i-lucide-unlink'
       label='Unlink'
       title='Unlink this stack?'
@@ -330,6 +273,7 @@ function DeleteButton({ stackId }: { stackId: string }) {
   return (
     <ConfirmButton
       form={form}
+      callbackURL='/dashboard'
       icon='i-lucide-trash-2'
       label='Delete this stack'
       iconOnly
@@ -351,6 +295,7 @@ function RemovablePrRow({ pr, removable }: { pr: PullRequest; removable: boolean
       {removable && (
         <ConfirmButton
           form={form}
+          callbackURL='/dashboard'
           icon='i-lucide-circle-minus'
           label={`Remove #${pr.number} from this stack`}
           iconOnly
@@ -363,97 +308,6 @@ function RemovablePrRow({ pr, removable }: { pr: PullRequest; removable: boolean
         </ConfirmButton>
       )}
     </PrRow>
-  )
-}
-
-// Unlinking and removing are quiet until confirmed, and updating is what a changed stack needs next.
-const CONFIRM_KINDS = {
-  danger: { open: 'btn-ghost', confirm: 'btn-danger' },
-  update: { open: 'btn-soft', confirm: 'btn-solid' }
-}
-
-// Each action changes what forkstack manages, so it asks first in a dialog that says what changes and what stays.
-function ConfirmButton({
-  form,
-  kind = 'danger',
-  icon,
-  label,
-  iconOnly = false,
-  title,
-  confirmLabel,
-  pendingLabel,
-  preview,
-  children
-}: {
-  form: ComponentProps<typeof Form>['form']
-  kind?: keyof typeof CONFIRM_KINDS
-  icon: string
-  label: string
-  iconOnly?: boolean
-  title: string
-  confirmLabel: string
-  pendingLabel: string
-  /** Shows the result of the action, under the text. */
-  preview?: ReactNode
-  /** What the action changes, shown under the title. */
-  children: ReactNode
-}) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const titleId = useId()
-
-  return (
-    <>
-      <button
-        type='button'
-        className={CONFIRM_KINDS[kind].open}
-        disabled={form.pending}
-        aria-label={iconOnly ? label : undefined}
-        title={iconOnly ? label : undefined}
-        onClick={() => dialog.current?.showModal()}
-      >
-        <PendingIcon pending={form.pending} icon={icon} />
-        {!iconOnly && label}
-      </button>
-      {/* The padding sits on the form, so a click that lands on the dialog itself is on the backdrop. */}
-      <dialog
-        ref={dialog}
-        className='dialog'
-        aria-labelledby={titleId}
-        onClick={event => {
-          if (event.target === event.currentTarget && !form.pending) {
-            dialog.current?.close()
-          }
-        }}
-      >
-        <Form
-          form={form}
-          className='flex flex-col gap-4 p-5'
-          renderError={renderFormSignInError('/dashboard')}
-        >
-          <div className='flex flex-col gap-2'>
-            <h2 id={titleId} className='font-semibold'>
-              {title}
-            </h2>
-            <p className='text-sm text-neutral-500'>{children}</p>
-          </div>
-          {preview}
-          <div className='flex justify-end gap-2'>
-            <button
-              type='button'
-              className='btn-soft'
-              disabled={form.pending}
-              onClick={() => dialog.current?.close()}
-            >
-              Cancel
-            </button>
-            <button type='submit' className={CONFIRM_KINDS[kind].confirm} disabled={form.pending}>
-              <PendingIcon pending={form.pending} icon={icon} />
-              {form.pending ? pendingLabel : confirmLabel}
-            </button>
-          </div>
-        </Form>
-      </dialog>
-    </>
   )
 }
 

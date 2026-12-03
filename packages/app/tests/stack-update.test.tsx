@@ -1,11 +1,20 @@
 import type { PullRequest } from '@forkstack/core/discovery'
 import type { LayerState } from '@forkstack/core/restack-plan'
+import { Hono } from 'hono'
+import type { Handler } from 'hono'
 import type { ReactNode } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
+import { renderToReadableStream, renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vite-plus/test'
 
-import { UpdateButton } from '../pages/(app)/dashboard.tsx'
-import { findStackUpdates, rebaseAndUpdateStack } from '../src/stack-update.ts'
+import { actions } from '../pages/(app)/dashboard.server.ts'
+import type { Props } from '../pages/(app)/stacks/new.server.ts'
+import NewStackPage from '../pages/(app)/stacks/new.tsx'
+import { UpdateButton } from '../src/components/update-button.tsx'
+import {
+  findStackUpdates,
+  rebaseAndUpdateStack,
+  searchLinkCandidates
+} from '../src/stack-update.ts'
 import type { StoredStack } from '../src/stack.ts'
 
 interface Branch {
@@ -18,20 +27,32 @@ const world = vi.hoisted(() => ({
   branches: [] as Branch[],
   saved: [] as StoredStack[],
   problem: null as string | null,
+  // Whether the check can read the PRs. It rejects when the request to GitHub fails.
+  canRead: () => Promise.resolve(true),
+  // What each form on the page submits.
+  forms: [] as { action: string; data: unknown }[],
   done: [] as unknown[]
 }))
 
 vi.mock('@void/react', () => ({
   Form: ({ children }: { children: ReactNode }) => children,
-  useForm: (action: string) => ({ action, pending: false })
+  Link: ({ children }: { children: ReactNode }) => children,
+  useRouter: () => ({}),
+  useForm: (action: string, data: unknown) => {
+    world.forms.push({ action, data })
+    return { pending: false }
+  }
 }))
+vi.mock('void/auth', () => ({ requireAuth: () => ({ id: 'author' }) }))
+vi.mock('../src/account.ts', () => ({ getGithubToken: () => Promise.resolve('token') }))
 vi.mock('void/client', () => ({}))
 vi.mock('void/env', () => ({ env: { GITHUB_BOT_TOKEN: 'bot' } }))
 vi.mock('void/kv', () => ({ kv: { map: () => ({}) } }))
 vi.mock('../src/stack-cache.ts', () => ({ addCachedSavedPrs: () => Promise.resolve() }))
 vi.mock('../src/push-hook.ts', () => ({ requirePushHook: () => Promise.resolve() }))
 vi.mock('../src/fork-admin.ts', () => ({
-  keepAdminStacks: (_token: string, stacks: PullRequest[][]) => Promise.resolve(stacks)
+  keepAdminStacks: (_token: string, stacks: PullRequest[][]) => Promise.resolve(stacks),
+  requireForkAdmin: () => Promise.resolve()
 }))
 vi.mock('../src/stack-markers.ts', () => ({
   markPrs: () => Promise.resolve(),
@@ -55,8 +76,8 @@ vi.mock('../src/restack-job.ts', () => ({
 vi.mock('../src/github.ts', () => ({
   searchOpenPrs: () => Promise.resolve(world.branches.map(branch => branch.pr)),
   fetchPrs: (_token: string, ids: string[]) => Promise.resolve(pick(ids).map(branch => branch.pr)),
-  fetchRestackState: (_token: string, ids: string[]) =>
-    Promise.resolve({ layers: pick(ids).map(branch => branch.layer) })
+  fetchRestackState: async (_token: string, ids: string[]) =>
+    (await world.canRead()) ? { layers: pick(ids).map(branch => branch.layer) } : null
 }))
 
 function pick(ids: string[]) {
@@ -94,6 +115,33 @@ async function findOnlyUpdate() {
   return updates[0]
 }
 
+async function renderFindStacks() {
+  world.forms = []
+  const stacks = searchLinkCandidates('token', world.saved)
+  const managed = stacks.then(stacks => stacks.map(() => false))
+  const stream = await renderToReadableStream(
+    <NewStackPage
+      cachedStacks={null}
+      stacks={stacks as Props['stacks']}
+      managed={managed as Props['managed']}
+    />
+  )
+  await stream.allReady
+  return new Response(stream).text()
+}
+
+// Submits a form the page shows, to the dashboard's own actions.
+function submit({ action, data }: { action: string; data: unknown }) {
+  const app = new Hono()
+    .post('/dashboard/updateStack', actions.updateStack as unknown as Handler)
+    .post('/dashboard/rebaseAndUpdateStack', actions.rebaseAndUpdateStack as unknown as Handler)
+  return app.request(action.replace('?', '/'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data)
+  })
+}
+
 beforeEach(() => {
   world.saved = [
     {
@@ -105,6 +153,7 @@ beforeEach(() => {
     }
   ]
   world.problem = null
+  world.canRead = () => Promise.resolve(true)
   world.done = []
 })
 
@@ -121,12 +170,18 @@ it.each([
     ]
 
     const update = await findOnlyUpdate()
-    const html = renderToStaticMarkup(<UpdateButton update={update} />)
+    const dashboard = renderToStaticMarkup(
+      <UpdateButton update={update} callbackURL='/dashboard' />
+    )
+    const findStacks = await renderFindStacks()
 
     expect(changes(update)).toEqual(['#1 kept', '#2 kept', '#3 kept'])
-    expect(html).toContain('Rebase &amp; Update')
-    expect(html).not.toContain('Removed')
-    expect(html).not.toContain('Removes')
+    for (const html of [dashboard, findStacks]) {
+      expect(html).toContain('PR 1')
+      expect(html).toContain('Rebase &amp; Update')
+      expect(html).not.toContain('Removed')
+      expect(html).not.toContain('Removes')
+    }
   }
 )
 
@@ -173,7 +228,7 @@ it('still removes a bottom PR the others moved off, with a normal update', async
   ]
 
   const update = await findOnlyUpdate()
-  const html = renderToStaticMarkup(<UpdateButton update={update} />)
+  const html = renderToStaticMarkup(<UpdateButton update={update} callbackURL='/dashboard' />)
 
   expect(changes(update)).toEqual(['#1 removed', '#2 kept', '#3 kept'])
   expect(html).toContain('Update stack')
@@ -197,4 +252,69 @@ it('does not rebase once the stack changed after the user confirmed', async () =
     false
   )
   expect(world.done).toEqual([])
+})
+
+it('rebases from Find stacks after the user confirms, and opens the rebase page', async () => {
+  world.branches = [
+    branch(1, ['main', '1a', '1b']),
+    branch(2, ['main', '1a', '2a']),
+    branch(3, ['main', '1a', '2a', '3a']),
+    branch(4, ['main', '1a', '2a', '3a', '4a'])
+  ]
+
+  const html = await renderFindStacks()
+  expect(html).toContain('<dialog')
+  expect(world.forms.map(form => form.action)).toEqual(['/dashboard?rebaseAndUpdateStack'])
+
+  const response = await submit(world.forms[0])
+  expect(response.headers.get('Location')).toBe('/stacks/stack/restack')
+  expect(world.done).toEqual([
+    { saved: ['PR_1', 'PR_2', 'PR_3', 'PR_4'] },
+    { rebased: 'stack', onMain: false }
+  ])
+})
+
+it('asks on Find stacks before a normal update removes a PR that left', async () => {
+  world.branches = [
+    branch(1, ['main', '1a']),
+    branch(2, ['main', 'moved-2a']),
+    branch(3, ['main', 'moved-2a', 'moved-3a'])
+  ]
+
+  const html = await renderFindStacks()
+  expect(html).toContain('<dialog')
+  expect(html).toContain('Removes #1')
+  expect(world.forms.map(form => form.action)).toEqual(['/dashboard?updateStack'])
+
+  await submit(world.forms[0])
+  expect(world.done).toEqual([{ saved: ['PR_2', 'PR_3'] }])
+})
+
+it.each([
+  {
+    name: 'GitHub does not return every commit of a PR',
+    canRead: () => Promise.resolve(false)
+  },
+  {
+    name: 'the request to GitHub fails',
+    canRead: () => Promise.reject(new Error('GitHub is down.'))
+  }
+])('offers no update on both pages when $name', async ({ canRead }) => {
+  vi.spyOn(console, 'error').mockReturnValue()
+  world.branches = [
+    branch(1, ['main', '1a', '1b']),
+    branch(2, ['main', '1a', '2a']),
+    branch(3, ['main', '1a', '2a', '3a']),
+    branch(8, ['main', '8a']),
+    branch(9, ['main', '8a', '9a'])
+  ]
+  world.canRead = canRead
+
+  expect(await findStackUpdates('token', world.saved)).toEqual([])
+
+  const html = await renderFindStacks()
+  expect(html).toContain('PR 1')
+  expect(html).not.toContain('Removes')
+  // The other stack can still be linked.
+  expect(world.forms.map(form => form.action)).toEqual(['/stacks/new?createStack'])
 })

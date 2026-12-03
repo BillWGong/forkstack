@@ -1,12 +1,13 @@
 import type { PullRequest } from '@forkstack/core/discovery'
 import { Form, Link, useForm } from '@void/react'
 import { Suspense, use, useState } from 'react'
+import type { ReactNode } from 'react'
 
 import {
   GithubSignInBoundary,
   renderFormSignInError
 } from '../../../src/components/github-sign-in.tsx'
-import { describeChanges } from '../../../src/components/stack-changes.tsx'
+import { describeChanges, hasChanges } from '../../../src/components/stack-changes.tsx'
 import {
   PendingIcon,
   PrStateIcon,
@@ -14,18 +15,14 @@ import {
   StackRepo,
   SyncStatus
 } from '../../../src/components/stack.tsx'
+import { UpdateButton } from '../../../src/components/update-button.tsx'
 import { GitHubIcon } from '../../../src/icons/github.tsx'
-import type { LinkCandidate } from '../../../src/stack-link.ts'
+import { membersAfter } from '../../../src/stack-members.ts'
+import type { CheckedCandidate, CheckedUpdate } from '../../../src/stack-update.ts'
 import type { Props } from './new.server.ts'
 
 // A stack keeps its index in the loader's list, since `managed` is aligned with that list.
-type Candidate = LinkCandidate & { index: number }
-
-// Linking a stack that is saved already updates it, keeping its link and comments.
-const ACTIONS = {
-  link: { icon: 'i-lucide-link', label: 'Link', pendingLabel: 'Linking' },
-  update: { icon: 'i-lucide-refresh-cw', label: 'Update', pendingLabel: 'Updating' }
-}
+type Candidate = CheckedCandidate & { index: number }
 
 export default function NewStackPage({ cachedStacks, stacks, managed }: Props) {
   const [query, setQuery] = useState('')
@@ -69,7 +66,13 @@ export default function NewStackPage({ cachedStacks, stacks, managed }: Props) {
   )
 }
 
-function CachedCandidateList({ stacks, query }: { stacks: LinkCandidate[] | null; query: string }) {
+function CachedCandidateList({
+  stacks,
+  query
+}: {
+  stacks: CheckedCandidate[] | null
+  query: string
+}) {
   return stacks ? <CandidateList stacks={stacks} query={query} /> : <CandidateListSkeleton />
 }
 
@@ -87,7 +90,7 @@ function CandidateList({
   managed,
   query
 }: {
-  stacks: LinkCandidate[]
+  stacks: CheckedCandidate[]
   managed?: Props['managed']
   query: string
 }) {
@@ -97,7 +100,7 @@ function CandidateList({
 
   const candidates = stacks
     .map((stack, index) => ({ ...stack, index }))
-    .filter(candidate => matches(candidate.prs, query))
+    .filter(candidate => matches(listedPrs(candidate), query))
 
   return (
     <div className='flex flex-col gap-2'>
@@ -117,6 +120,11 @@ function CandidateList({
       )}
     </div>
   )
+}
+
+// An update also lists the PRs it keeps that GitHub's stack leaves out, such as a bottom PR that got a push.
+function listedPrs({ prs, update }: CheckedCandidate): PullRequest[] {
+  return update ? membersAfter(update) : prs
 }
 
 // Every word must appear somewhere in the stack, so "guearth vite" narrows to one stack.
@@ -142,23 +150,93 @@ function CandidateRow({
   candidate: Candidate
   managed?: Props['managed']
 }) {
+  if (candidate.update) {
+    return (
+      <StackRow prs={listedPrs(candidate)}>
+        <UpdateActions update={candidate.update} />
+      </StackRow>
+    )
+  }
+  return <LinkRow candidate={candidate} managed={managed} />
+}
+
+// The update dialog shows its own progress and errors.
+function UpdateActions({ update }: { update: CheckedUpdate }) {
+  return (
+    <div className='flex shrink-0 flex-col items-start gap-2 sm:items-end'>
+      {update.kind !== 'unreadable' && <UpdateButton update={update} callbackURL='/stacks/new' />}
+      <p className='text-xs text-neutral-500'>{updateNote(update)}</p>
+    </div>
+  )
+}
+
+function updateNote({ kind, layers }: CheckedUpdate): string {
+  switch (kind) {
+    case 'update': {
+      return describeChanges(layers)
+    }
+    case 'rebase': {
+      return hasChanges(layers) ? `Needs a rebase · ${describeChanges(layers)}` : 'Needs a rebase'
+    }
+    // A PR couldn't be read, so there is no update to confirm.
+    default: {
+      return "Can't update: forkstack couldn't read every pull request"
+    }
+  }
+}
+
+function LinkRow({ candidate, managed }: { candidate: Candidate; managed?: Props['managed'] }) {
   const form = useForm(
     '/stacks/new?createStack',
     { prIds: candidate.prs.map(pr => pr.id) },
     { throwOnError: false }
   )
-  const action = candidate.update ? ACTIONS.update : ACTIONS.link
 
   return (
+    <StackRow prs={listedPrs(candidate)} pending={form.pending}>
+      <Form
+        form={form}
+        className='form-alert flex shrink-0 flex-col items-start gap-2 sm:items-end'
+        renderError={renderFormSignInError('/stacks/new')}
+      >
+        {managed ? (
+          <>
+            <button type='submit' className='btn-outline' disabled={form.pending}>
+              <PendingIcon pending={form.pending} icon='i-lucide-link' />
+              {form.pending ? 'Linking' : 'Link'}
+            </button>
+            <Suspense fallback={null}>
+              <ManagedNote managed={managed} index={candidate.index} />
+            </Suspense>
+          </>
+        ) : (
+          <Skeleton className='h-8 w-20' />
+        )}
+      </Form>
+    </StackRow>
+  )
+}
+
+/** A stack's PRs, with `children` next to them, such as a button that links the stack. */
+function StackRow({
+  prs,
+  pending = false,
+  children
+}: {
+  prs: PullRequest[]
+  pending?: boolean
+  children: ReactNode
+}) {
+  return (
     <li
-      className={`flex flex-col gap-3 p-4 transition-opacity sm:flex-row sm:items-center ${form.pending ? 'opacity-50' : ''}`}
-      aria-busy={form.pending}
+      className={`flex flex-col gap-3 p-4 transition-opacity sm:flex-row sm:items-center ${pending ? 'opacity-50' : ''}`}
+      aria-busy={pending}
     >
       <div className='flex min-w-0 flex-1 flex-col gap-2'>
-        <StackRepo repo={candidate.prs[0]} />
+        <StackRepo repo={prs[0]} />
         {/* Top PR first, like GitHub's stack view. */}
         <ol className='flex flex-col gap-1 text-sm'>
-          {candidate.prs.toReversed().map(pr => (
+          {prs.toReversed().map(pr => (
             <li key={pr.id} className='flex min-w-0 items-center gap-2'>
               <PrStateIcon pr={pr} />
               <a
@@ -176,34 +254,12 @@ function CandidateRow({
             <span className='flex w-4 justify-center'>
               <span className='size-2 rounded-full border-2 border-neutral-500/60' />
             </span>
-            <span className='font-mono'>{candidate.prs[0].baseRef}</span>
+            <span className='font-mono'>{prs[0].baseRef}</span>
           </li>
         </ol>
       </div>
 
-      <Form
-        form={form}
-        className='form-alert flex shrink-0 flex-col items-start gap-2 sm:items-end'
-        renderError={renderFormSignInError('/stacks/new')}
-      >
-        {managed ? (
-          <>
-            <button type='submit' className='btn-outline' disabled={form.pending}>
-              <PendingIcon pending={form.pending} icon={action.icon} />
-              {form.pending ? action.pendingLabel : action.label}
-            </button>
-            {candidate.update ? (
-              <p className='text-xs text-neutral-500'>{describeChanges(candidate.update.layers)}</p>
-            ) : (
-              <Suspense fallback={null}>
-                <ManagedNote managed={managed} index={candidate.index} />
-              </Suspense>
-            )}
-          </>
-        ) : (
-          <Skeleton className='h-8 w-20' />
-        )}
-      </Form>
+      {children}
     </li>
   )
 }

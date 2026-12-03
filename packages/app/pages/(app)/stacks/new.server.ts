@@ -8,8 +8,9 @@ import { requireAuth } from 'void/auth'
 import { getGithubToken } from '../../../src/account.ts'
 import { withGithubSignIn } from '../../../src/github-sign-in.ts'
 import { cacheStacks, readCachedStacks } from '../../../src/stack-cache.ts'
-import { excludeSaved, linkStack, searchLinkCandidates } from '../../../src/stack-link.ts'
+import { excludeSaved, linkStack } from '../../../src/stack-link.ts'
 import { fetchBotComments } from '../../../src/stack-markers.ts'
+import { searchLinkCandidates } from '../../../src/stack-update.ts'
 import { listStacks } from '../../../src/stack.ts'
 
 export type Props = InferProps<typeof loader>
@@ -21,7 +22,7 @@ export const loader = defineHandler(async c => {
 
   // Both GitHub requests are deferred so the page renders at once. The search returns commits, so stacks show right after it.
   // The second request reads the bot's comments for forkstack markers, so managed stacks are recognized even if the database is lost.
-  // A saved stack whose PRs changed on GitHub is listed again, so linking it updates the stack in place.
+  // A saved stack whose PRs changed on GitHub is listed again, so the user can update it.
   const tokenPromise = getGithubToken(c, user.id)
   const savedPromise = listStacks(user.id)
   const stacksPromise = withGithubSignIn(

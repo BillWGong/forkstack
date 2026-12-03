@@ -4,7 +4,7 @@ import { diffMembers, nextMembers } from '@forkstack/core/members'
 import type { LayerChange } from '@forkstack/core/members'
 import { env } from 'void/env'
 
-import { keepAdminStacks, requireForkAdmin } from './fork-admin.ts'
+import { requireForkAdmin } from './fork-admin.ts'
 import { withGithubSignIn } from './github-sign-in.ts'
 import { fetchPrs, searchOpenPrs } from './github.ts'
 import { requirePushHook } from './push-hook.ts'
@@ -69,15 +69,6 @@ export interface StackUpdate {
   prIds: string[]
   /** The stack's PRs before and after the update, bottom to top. */
   layers: LayerChange[]
-}
-
-// Reads the user's open PRs from GitHub. Only stacks in forks the user administers can be linked, so the others are left out.
-export async function searchLinkCandidates(
-  token: string,
-  saved: StoredStack[]
-): Promise<LinkCandidate[]> {
-  const stacks = discoverStacks(await searchOpenPrs(token))
-  return findLinkCandidates(token, await keepAdminStacks(token, stacks), saved)
 }
 
 // The stacks a user can link: new ones, and saved ones whose PRs changed on GitHub, such as a new PR on top.
