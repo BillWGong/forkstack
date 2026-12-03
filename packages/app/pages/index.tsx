@@ -197,6 +197,7 @@ function ForkBranches() {
 }
 
 // Mirrors the comment from `renderComment` in core, as GitHub shows it on the middle PR.
+// We don't promise to follow the exact same words in `renderComment`. We cut some words for better landing effect.
 function StackComment() {
   const current = STACK[1]
 
@@ -216,12 +217,7 @@ function StackComment() {
         <p>
           <strong>Don&apos;t merge this PR yet.</strong>
         </p>
-        <p>
-          This PR is in a stack (2 of 3). Learn more about{' '}
-          <span className='text-sky-700 dark:text-sky-400'>stacked PRs created with forkstack</span>{' '}
-          and how to{' '}
-          <span className='text-sky-700 dark:text-sky-400'>merge and rebase a stack</span>.
-        </p>
+        <p>This PR is in a stack (2 of 3).</p>
         <ul className='flex list-disc flex-col gap-1 pl-5 marker:text-neutral-500'>
           {STACK.toReversed().map(pr => (
             <PrReference key={pr.number} pr={pr} current={pr === current} />
