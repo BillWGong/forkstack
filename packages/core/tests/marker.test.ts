@@ -22,24 +22,21 @@ it('lists the stack top first, above its base branch', () => {
   expect(comment).toContain('> - #3\n> - #2 **(this PR)**\n> - #1\n> - `main`')
 })
 
-it('marks the lowest open PR as next to merge', () => {
+it('starts the lowest open PR note with its stack position', () => {
   const stack = [pr(1, { state: 'MERGED' }), pr(2), pr(3)]
 
   const comment = renderComment('stack', stack, 1)
 
-  expect(comment).toContain('> [!NOTE]')
-  expect(comment).toContain('> **This PR is next to merge.**')
+  expect(comment).toContain('> [!NOTE]\n> This PR is in a stack (2 of 3).')
 })
 
-it('warns that merging a higher PR also merges the open PRs below it', () => {
-  const stack = [pr(12), pr(13), pr(14)]
+it('directs a higher PR to the lowest open PR first', () => {
+  const stack = [pr(11, { state: 'MERGED' }), pr(12), pr(13), pr(14)]
 
-  const comment = renderComment('stack', stack, 2)
+  const comment = renderComment('stack', stack, 3)
 
   expect(comment).toContain('> [!WARNING]')
-  expect(comment).toContain(
-    "> **Don't merge this PR yet.** Merging it also merges #12 and #13. Merge #12 first."
-  )
+  expect(comment).toContain("> **Don't merge this PR yet.** Check #12 first.")
 })
 
 it('leaves a merged PR comment without a merge instruction', () => {
@@ -47,9 +44,7 @@ it('leaves a merged PR comment without a merge instruction', () => {
 
   const comment = renderComment('stack', stack, 0)
 
-  expect(comment).toContain('> [!WARNING]')
-  expect(comment).not.toContain('next to merge')
-  expect(comment).not.toContain("Don't merge this PR yet")
+  expect(comment).toContain('> [!WARNING]\n> This PR is in a stack (1 of 2).')
 })
 
 it('links maintainers to the guide for merging a stack', () => {

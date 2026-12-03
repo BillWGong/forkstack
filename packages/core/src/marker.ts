@@ -16,7 +16,7 @@ export function renderComment(stackId: string, stack: PullRequest[], index: numb
 
   const notice = mergeNotice(stack, index)
   const body = [
-    ...(notice ? [notice.line] : []),
+    ...(notice?.line ? [notice.line] : []),
     `This PR is in a stack (${index + 1} of ${stack.length}). Learn more about [stacked PRs created with forkstack](${STACK_DOCS_URL}) and how to [merge and rebase a stack](${MAINTAINERS_URL}).`,
     renderList(stack, index),
     merged
@@ -41,26 +41,14 @@ function mergeNotice(stack: PullRequest[], index: number) {
 
   const lowest = stack.findIndex(pr => pr.state === 'OPEN')
   if (index === lowest) {
-    return { alert: 'NOTE', line: '**This PR is next to merge.**' }
+    return { alert: 'NOTE' }
   }
 
-  const below = stack.slice(lowest, index).filter(pr => pr.state === 'OPEN')
   const first = stack[lowest]
   return {
     alert: 'WARNING',
-    line: `**Don't merge this PR yet.** Merging it also merges ${englishList(below.map(pr => pr.number))}. Merge #${first.number} first.`
+    line: `**Don't merge this PR yet.** Check #${first.number} first.`
   }
-}
-
-function englishList(numbers: number[]) {
-  const refs = numbers.map(number => `#${number}`)
-  if (refs.length <= 1) {
-    return refs[0] ?? ''
-  }
-  if (refs.length === 2) {
-    return `${refs[0]} and ${refs[1]}`
-  }
-  return `${refs.slice(0, -1).join(', ')} and ${refs.at(-1)}`
 }
 
 // Drawn like a stack, with the top PR first and the base branch at the bottom.
