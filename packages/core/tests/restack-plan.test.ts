@@ -1,6 +1,6 @@
 import { expect, it } from 'vite-plus/test'
 
-import { planLayers, rebaseTargets } from '../src/restack-plan.ts'
+import { findLayersBelow, planLayers, rebaseTargets } from '../src/restack-plan.ts'
 import type { LayerState } from '../src/restack-plan.ts'
 
 // A linear branch: `chain[0]` is the commit it starts from, which is not on the branch itself.
@@ -134,4 +134,20 @@ it('only rebases onto the base branch once the lowest open layer left its merged
   }
 
   expect(rebaseTargets(plans, 'new-base')).toEqual({ onMain: true, layersOnly: false })
+})
+
+it.each([
+  { name: 'a commit was added to the bottom PR', bottom: layer('1', ['main', '1a', '1b']) },
+  { name: 'the bottom PR was amended', bottom: layer('1', ['main', 'amended'], ['1a']) }
+])('keeps the bottom PR while the one above still builds on it after $name', ({ bottom }) => {
+  expect(findLayersBelow([bottom], layer('2', ['main', '1a', '2a']))).toEqual([bottom])
+})
+
+it('keeps only the layers the one above still builds on, and not one the stack moved off', () => {
+  const left = layer('1', ['main', '1a'])
+  const pushed = layer('2', ['main', 'rebased-2a', '2b'])
+
+  expect(findLayersBelow([left, pushed], layer('3', ['main', 'rebased-2a', '3a']))).toEqual([
+    pushed
+  ])
 })

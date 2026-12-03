@@ -53,6 +53,18 @@ async function claimRestack(stackId: string, mergeId: string | null) {
 
 // Both manual entry points check live refs before claiming a job or writing its status.
 export async function requestRestack(stack: StoredStack, onMain: boolean): Promise<boolean> {
+  if (!(await needsRestack(stack, onMain))) {
+    return false
+  }
+  await queueRestack(stack.id, onMain)
+  return true
+}
+
+/** Throws when forkstack can't rebase these PRs. */
+export async function needsRestack(
+  stack: { userId: string; prs: { id: string }[] },
+  onMain: boolean
+): Promise<boolean> {
   const options = await checkSigningKey(
     await readRebaseOptions(stack.prs.map(pr => pr.id)),
     stack.userId
@@ -60,13 +72,13 @@ export async function requestRestack(stack: StoredStack, onMain: boolean): Promi
   if (options.problem) {
     throw new HTTPException(409, { message: options.problem })
   }
-  if (!(onMain ? options.onMain : options.layersOnly)) {
-    return false
-  }
-  if (!(await startRestack(stack.id, onMain, null))) {
+  return onMain ? options.onMain : options.layersOnly
+}
+
+export async function queueRestack(stackId: string, onMain: boolean): Promise<void> {
+  if (!(await startRestack(stackId, onMain, null))) {
     throw new HTTPException(409, { message: 'This stack is being rebased already.' })
   }
-  return true
 }
 
 async function startRestack(

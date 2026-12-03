@@ -6,6 +6,7 @@ import {
   GithubSignInBoundary,
   renderFormSignInError
 } from '../../../src/components/github-sign-in.tsx'
+import { describeChanges } from '../../../src/components/stack-changes.tsx'
 import {
   PendingIcon,
   PrStateIcon,
@@ -14,7 +15,7 @@ import {
   SyncStatus
 } from '../../../src/components/stack.tsx'
 import { GitHubIcon } from '../../../src/icons/github.tsx'
-import type { LinkCandidate, StackUpdate } from '../../../src/stack-link.ts'
+import type { LinkCandidate } from '../../../src/stack-link.ts'
 import type { Props } from './new.server.ts'
 
 // A stack keeps its index in the loader's list, since `managed` is aligned with that list.
@@ -192,7 +193,7 @@ function CandidateRow({
               {form.pending ? action.pendingLabel : action.label}
             </button>
             {candidate.update ? (
-              <UpdateNote update={candidate.update} />
+              <p className='text-xs text-neutral-500'>{describeChanges(candidate.update.layers)}</p>
             ) : (
               <Suspense fallback={null}>
                 <ManagedNote managed={managed} index={candidate.index} />
@@ -212,26 +213,6 @@ function ManagedNote({ managed, index }: { managed: Props['managed']; index: num
     return null
   }
   return <p className='text-xs text-neutral-500'>Already has forkstack comments</p>
-}
-
-// Such as "Adds #14 · Removes #12". A stack whose PRs only moved has nothing to add or remove.
-function UpdateNote({ update }: { update: StackUpdate }) {
-  const changes: string[] = []
-  if (update.added.length > 0) {
-    changes.push(`Adds ${refs(update.added)}`)
-  }
-  if (update.removed.length > 0) {
-    changes.push(`Removes ${refs(update.removed)}`)
-  }
-  if (changes.length === 0) {
-    changes.push('Reorders the stack')
-  }
-
-  return <p className='text-xs text-neutral-500'>{changes.join(' · ')}</p>
-}
-
-function refs(numbers: number[]) {
-  return numbers.map(number => `#${number}`).join(' ')
 }
 
 function EmptyState() {

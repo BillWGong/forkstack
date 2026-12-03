@@ -1,9 +1,10 @@
 import { discoverStacks } from '@forkstack/core/discovery'
 import type { PullRequest } from '@forkstack/core/discovery'
-import { nextMembers } from '@forkstack/core/members'
+import { diffMembers, nextMembers } from '@forkstack/core/members'
+import type { LayerChange } from '@forkstack/core/members'
 import { env } from 'void/env'
 
-import { requireForkAdmin } from './fork-admin.ts'
+import { keepAdminStacks, requireForkAdmin } from './fork-admin.ts'
 import { withGithubSignIn } from './github-sign-in.ts'
 import { fetchPrs, searchOpenPrs } from './github.ts'
 import { requirePushHook } from './push-hook.ts'
@@ -63,13 +64,23 @@ export interface LinkCandidate {
 }
 
 export interface StackUpdate {
-  /** Numbers of the PRs that join the stack. */
-  added: number[]
-  /** Numbers of the PRs that leave the stack. */
-  removed: number[]
+  stackId: string
+  /** The stack as GitHub shows it, which linking sends to update the saved one. */
+  prIds: string[]
+  /** The stack's PRs before and after the update, bottom to top. */
+  layers: LayerChange[]
 }
 
-// The stacks the "Find stacks" page offers: new ones, and saved ones whose PRs changed on GitHub, such as a new PR on top.
+// Reads the user's open PRs from GitHub. Only stacks in forks the user administers can be linked, so the others are left out.
+export async function searchLinkCandidates(
+  token: string,
+  saved: StoredStack[]
+): Promise<LinkCandidate[]> {
+  const stacks = discoverStacks(await searchOpenPrs(token))
+  return findLinkCandidates(token, await keepAdminStacks(token, stacks), saved)
+}
+
+// The stacks a user can link: new ones, and saved ones whose PRs changed on GitHub, such as a new PR on top.
 // Saved stacks that already match GitHub are left out, since linking them changes nothing.
 export async function findLinkCandidates(
   token: string,
@@ -95,7 +106,14 @@ export async function findLinkCandidates(
         const before = savedPrs.filter(pr => match.existing.prs.some(saved => saved.id === pr.id))
         const members = nextMembers(before, stack)
         if (!sameIds(match.existing.prs, members)) {
-          candidates.push({ prs: stack, update: describeUpdate(before, members) })
+          candidates.push({
+            prs: stack,
+            update: {
+              stackId: match.existing.id,
+              prIds: stack.map(pr => pr.id),
+              layers: diffMembers(before, members)
+            }
+          })
         }
         break
       }
@@ -124,15 +142,6 @@ function matchSaved(stack: PullRequest[], saved: StoredStack[]): SavedMatch {
   return { kind: 'update', existing: overlapping[0] }
 }
 
-function describeUpdate(before: PullRequest[], after: PullRequest[]): StackUpdate {
-  const beforeIds = new Set(before.map(pr => pr.id))
-  const afterIds = new Set(after.map(pr => pr.id))
-  return {
-    added: after.filter(pr => !beforeIds.has(pr.id)).map(pr => pr.number),
-    removed: before.filter(pr => !afterIds.has(pr.id)).map(pr => pr.number)
-  }
-}
-
 // The database is saved first, since it is the source of truth, then the markers go on GitHub.
 async function addStack(userId: string, stack: PullRequest[]): Promise<string> {
   const id = await createStack(userId, stack)
@@ -154,9 +163,17 @@ async function updateStack(
       existing.prs.map(pr => pr.id)
     )
   )
-  const members = nextMembers(saved, stack)
+  await saveMembers(userId, existing, nextMembers(saved, stack))
+  return existing.id
+}
+
+export async function saveMembers(
+  userId: string,
+  existing: StoredStack,
+  members: PullRequest[]
+): Promise<void> {
   if (sameIds(existing.prs, members)) {
-    return existing.id
+    return
   }
 
   const nextIds = new Set(members.map(pr => pr.id))
@@ -167,7 +184,6 @@ async function updateStack(
   await unmarkPrs(removed)
   await markPrs(members, existing.id)
   await addCachedSavedPrs(userId, members)
-  return existing.id
 }
 
 function sameIds(a: { id: string }[], b: { id: string }[]) {

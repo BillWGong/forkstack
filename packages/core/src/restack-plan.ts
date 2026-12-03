@@ -63,6 +63,31 @@ export function rebaseTargets(plans: LayerPlan[], mainOid: string) {
   }
 }
 
+// After a push to a layer, the layers above still hold its old commits until they are rebased.
+// Returns the candidates that `bottom` still builds on this way, bottom to top. A layer that really left the stack is not one of them.
+export function findLayersBelow(candidates: LayerState[], bottom: LayerState): LayerState[] {
+  const below: LayerState[] = []
+  let upper = bottom
+  for (const layer of candidates.toReversed()) {
+    if (!buildsOn(upper, layer)) {
+      break
+    }
+    below.unshift(layer)
+    upper = layer
+  }
+  return below
+}
+
+function buildsOn(upper: LayerState, lower: LayerState) {
+  const lowerCommits = everyCommit(lower)
+  return [...upper.commits.keys()].some(oid => lowerCommits.has(oid))
+}
+
+/** Every commit the layer has, or had before a force-push. */
+function everyCommit(layer: LayerState) {
+  return new Set([...layer.commits.keys(), ...layer.pastHeads])
+}
+
 // Walks down from the head until it reaches a commit the parent had at some point.
 // The lowest open layer may stop at the base branch instead, which is where its PR's commits end.
 // That happens when the user rebased it onto the base branch by hand after its parent merged.
@@ -71,7 +96,7 @@ function planLayer(
   parent: LayerState | undefined,
   lowest: boolean
 ): LayerPlan | { merge?: string } {
-  const parentCommits = new Set(parent ? [...parent.commits.keys(), ...parent.pastHeads] : [])
+  const parentCommits = parent ? everyCommit(parent) : new Set<string>()
   const commits: LayerPlan['commits'] = []
   let flatten: LayerPlan['flatten']
 

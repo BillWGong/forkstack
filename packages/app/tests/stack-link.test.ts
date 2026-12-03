@@ -45,7 +45,18 @@ it('offers new stacks, and updates for saved stacks whose PRs changed on GitHub'
   )
 
   expect(candidates).toEqual([
-    { prs: grown, update: { added: [3], removed: [] } },
+    {
+      prs: grown,
+      update: {
+        stackId: 'grown',
+        prIds: ['PR_1', 'PR_2', 'PR_3'],
+        layers: [
+          { pr: pr(1), change: 'kept' },
+          { pr: pr(2), change: 'kept' },
+          { pr: pr(3), change: 'added' }
+        ]
+      }
+    },
     { prs: unsaved, update: null }
   ])
 })

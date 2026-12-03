@@ -1,4 +1,4 @@
-import { discoverStacks, isManaged } from '@forkstack/core/discovery'
+import { isManaged } from '@forkstack/core/discovery'
 import { HTTPException } from 'hono/http-exception'
 import * as v from 'valibot'
 import { defer, defineHandler, defineHead } from 'void'
@@ -6,11 +6,9 @@ import type { InferProps } from 'void'
 import { requireAuth } from 'void/auth'
 
 import { getGithubToken } from '../../../src/account.ts'
-import { keepAdminStacks } from '../../../src/fork-admin.ts'
 import { withGithubSignIn } from '../../../src/github-sign-in.ts'
-import { searchOpenPrs } from '../../../src/github.ts'
 import { cacheStacks, readCachedStacks } from '../../../src/stack-cache.ts'
-import { excludeSaved, findLinkCandidates, linkStack } from '../../../src/stack-link.ts'
+import { excludeSaved, linkStack, searchLinkCandidates } from '../../../src/stack-link.ts'
 import { fetchBotComments } from '../../../src/stack-markers.ts'
 import { listStacks } from '../../../src/stack.ts'
 
@@ -23,14 +21,12 @@ export const loader = defineHandler(async c => {
 
   // Both GitHub requests are deferred so the page renders at once. The search returns commits, so stacks show right after it.
   // The second request reads the bot's comments for forkstack markers, so managed stacks are recognized even if the database is lost.
-  // Only stacks in forks the user administers can be linked, so the others are left out.
   // A saved stack whose PRs changed on GitHub is listed again, so linking it updates the stack in place.
   const tokenPromise = getGithubToken(c, user.id)
   const savedPromise = listStacks(user.id)
   const stacksPromise = withGithubSignIn(
-    Promise.all([tokenPromise, tokenPromise.then(searchOpenPrs), savedPromise]).then(
-      async ([token, prs, saved]) =>
-        findLinkCandidates(token, await keepAdminStacks(token, discoverStacks(prs)), saved)
+    Promise.all([tokenPromise, savedPromise]).then(([token, saved]) =>
+      searchLinkCandidates(token, saved)
     )
   )
 

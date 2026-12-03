@@ -13,6 +13,7 @@ catalog:
   '@octokit/webhooks-methods': ^6.0.0
   '@types/node': ^26.6.6
   '@types/react': ^19.3.0
+  '@types/react-dom': ^19.3.0
   '@types/which': ^3.0.4
   '@void/md': ^1.11.0
   '@void/react': ^1.11.0
