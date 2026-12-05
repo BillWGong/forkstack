@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="260" viewBox="0 0 880 260">
+<rect x="20.5" y="20.5" width="299" height="219" rx="12" fill="#ffffff" stroke="#e5e5e5"/>
+<path d="M20.5 64.5 V32.5 a12 12 0 0 1 12 -12 H307.5 a12 12 0 0 1 12 12 V64.5 Z" fill="#fafafa" stroke="#e5e5e5"/>
+<svg x="38" y="35" width="16" height="16" viewBox="0 0 16 16" color="#737373"><path fill="currentColor" d="M5 5.372v.878c0 .414.336.75.75.75h4.5a.75.75 0 0 0 .75-.75v-.878a2.25 2.25 0 1 1 1.5 0v.878a2.25 2.25 0 0 1-2.25 2.25h-1.5v2.128a2.251 2.251 0 1 1-1.5 0V8.5h-1.5A2.25 2.25 0 0 1 3.5 6.25v-.878a2.25 2.25 0 1 1 1.5 0M5 3.25a.75.75 0 1 0-1.5 0a.75.75 0 0 0 1.5 0m6.75.75a.75.75 0 1 0 0-1.5a.75.75 0 0 0 0 1.5m-3 8.75a.75.75 0 1 0-1.5 0a.75.75 0 0 0 1.5 0"/></svg>
+<text x="64" y="48" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="13" font-weight="400" fill="#171717" text-anchor="start">you/parser</text>
+<text x="302" y="48" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#737373" text-anchor="end">fork</text>
+<path d="M82 128 V104 a6 6 0 0 0 6 -6 H96" fill="none" stroke="#e5e5e5" stroke-width="1.5" transform="translate(0 -4)"/>
+<circle cx="100" cy="94" r="4.5" fill="#f43f5e"/>
+<text x="114" y="99" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="13" font-weight="400" fill="#171717" text-anchor="start">plugin-docs</text>
+<path d="M64 164 V140 a6 6 0 0 0 6 -6 H78" fill="none" stroke="#e5e5e5" stroke-width="1.5" transform="translate(0 -4)"/>
+<circle cx="82" cy="130" r="4.5" fill="#f59e0b"/>
+<text x="96" y="135" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="13" font-weight="400" fill="#171717" text-anchor="start">parser-plugins</text>
+<path d="M46 200 V176 a6 6 0 0 0 6 -6 H60" fill="none" stroke="#e5e5e5" stroke-width="1.5" transform="translate(0 -4)"/>
+<circle cx="64" cy="166" r="4.5" fill="#0ea5e9"/>
+<text x="78" y="171" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="13" font-weight="400" fill="#171717" text-anchor="start">refactor-parser</text>
+<svg x="38" y="194" width="16" height="16" viewBox="0 0 16 16" color="#737373"><path fill="currentColor" d="M9.5 3.25a2.25 2.25 0 1 1 3 2.122V6A2.5 2.5 0 0 1 10 8.5H6a1 1 0 0 0-1 1v1.128a2.251 2.251 0 1 1-1.5 0V5.372a2.25 2.25 0 1 1 1.5 0v1.836A2.5 2.5 0 0 1 6 7h4a1 1 0 0 0 1-1v-.628A2.25 2.25 0 0 1 9.5 3.25m-6 0a.75.75 0 1 0 1.5 0a.75.75 0 0 0-1.5 0m8.25-.75a.75.75 0 1 0 0 1.5a.75.75 0 0 0 0-1.5M4.25 12a.75.75 0 1 0 0 1.5a.75.75 0 0 0 0-1.5"/></svg>
+<text x="64" y="207" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="13" font-weight="400" fill="#737373" text-anchor="start">main</text>
+<text x="390" y="118" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#737373" text-anchor="middle">forkstack submit</text>
+<path d="M334 130 H446" stroke="#737373" stroke-width="1.5"/>
+<path d="M440 125 L446 130 L440 135" fill="none" stroke="#737373" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="460.5" y="20.5" width="399" height="219" rx="12" fill="#ffffff" stroke="#e5e5e5"/>
+<path d="M460.5 64.5 V32.5 a12 12 0 0 1 12 -12 H847.5 a12 12 0 0 1 12 12 V64.5 Z" fill="#fafafa" stroke="#e5e5e5"/>
+<svg x="478" y="35" width="16" height="16" viewBox="0 0 16 16" color="#737373"><path fill="currentColor" d="M2 2.5A2.5 2.5 0 0 1 4.5 0h8.75a.75.75 0 0 1 .75.75v12.5a.75.75 0 0 1-.75.75h-2.5a.75.75 0 0 1 0-1.5h1.75v-2h-8a1 1 0 0 0-.714 1.7a.75.75 0 1 1-1.072 1.05A2.5 2.5 0 0 1 2 11.5Zm10.5-1h-8a1 1 0 0 0-1 1v6.708A2.5 2.5 0 0 1 4.5 9h8ZM5 12.25a.25.25 0 0 1 .25-.25h3.5a.25.25 0 0 1 .25.25v3.25a.25.25 0 0 1-.4.2l-1.45-1.087a.25.25 0 0 0-.3 0L5.4 15.7a.25.25 0 0 1-.4-.2Z"/></svg>
+<text x="504" y="48" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="13" font-weight="400" fill="#171717" text-anchor="start">upstream/parser</text>
+<text x="842" y="48" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#737373" text-anchor="end">stack of 3</text>
+<path d="M486 98 V202" stroke="#e5e5e5" stroke-width="1.5"/>
+<circle cx="486" cy="94" r="4.5" fill="#f43f5e" stroke="#ffffff" stroke-width="3" paint-order="stroke"/>
+<svg x="502" y="86" width="16" height="16" viewBox="0 0 16 16" color="#737373"><path fill="currentColor" d="M3.25 1A2.25 2.25 0 0 1 4 5.372v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.251 2.251 0 0 1 3.25 1m9.5 14a2.25 2.25 0 1 1 0-4.5a2.25 2.25 0 0 1 0 4.5M2.5 3.25a.75.75 0 1 0 1.5 0a.75.75 0 0 0-1.5 0M3.25 12a.75.75 0 1 0 0 1.5a.75.75 0 0 0 0-1.5m9.5 0a.75.75 0 1 0 0 1.5a.75.75 0 0 0 0-1.5M14 7.5a1.25 1.25 0 1 1-2.5 0a1.25 1.25 0 0 1 2.5 0m0-4.25a1.25 1.25 0 1 1-2.5 0a1.25 1.25 0 0 1 2.5 0"/></svg>
+<text x="526" y="99" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="14" font-weight="500" fill="#171717" text-anchor="start">docs: document parser plugins</text>
+<text x="842" y="99" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="13" font-weight="400" fill="#737373" text-anchor="end">#186</text>
+<circle cx="486" cy="130" r="4.5" fill="#f59e0b" stroke="#ffffff" stroke-width="3" paint-order="stroke"/>
+<svg x="502" y="122" width="16" height="16" viewBox="0 0 16 16" color="#16a34a"><path fill="currentColor" d="M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.25 2.25 0 0 1 1.5 3.25m5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354M3.75 2.5a.75.75 0 1 0 0 1.5a.75.75 0 0 0 0-1.5m0 9.5a.75.75 0 1 0 0 1.5a.75.75 0 0 0 0-1.5m8.25.75a.75.75 0 1 0 1.5 0a.75.75 0 0 0-1.5 0"/></svg>
+<text x="526" y="135" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="14" font-weight="500" fill="#171717" text-anchor="start">feat: load parser plugins</text>
+<text x="842" y="135" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="13" font-weight="400" fill="#737373" text-anchor="end">#185</text>
+<circle cx="486" cy="166" r="4.5" fill="#0ea5e9" stroke="#ffffff" stroke-width="3" paint-order="stroke"/>
+<svg x="502" y="158" width="16" height="16" viewBox="0 0 16 16" color="#16a34a"><path fill="currentColor" d="M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.25 2.25 0 0 1 1.5 3.25m5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354M3.75 2.5a.75.75 0 1 0 0 1.5a.75.75 0 0 0 0-1.5m0 9.5a.75.75 0 1 0 0 1.5a.75.75 0 0 0 0-1.5m8.25.75a.75.75 0 1 0 1.5 0a.75.75 0 0 0-1.5 0"/></svg>
+<text x="526" y="171" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="14" font-weight="500" fill="#171717" text-anchor="start">refactor: split the parser into stages</text>
+<text x="842" y="171" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="13" font-weight="400" fill="#737373" text-anchor="end">#184</text>
+<circle cx="486" cy="202" r="4.5" fill="#ffffff" stroke="#737373" stroke-width="1.5"/>
+<text x="526" y="207" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="13" font-weight="400" fill="#737373" text-anchor="start">main</text>
+</svg>

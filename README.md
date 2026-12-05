@@ -4,6 +4,11 @@
 
 But what about contributors working from forks? That is how forkstack was born: **To bring stacked PRs from forks to upstream repositories**.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./.github/assets/stack-dark.svg">
+  <img alt="Branches stacked in your fork become linked pull requests upstream with forkstack submit" src="./.github/assets/stack-light.svg">
+</picture>
+
 ## Getting started
 
 Create your account at [forkstack.dev/login](https://forkstack.dev/login), then read the docs:
