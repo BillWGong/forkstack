@@ -7,7 +7,7 @@ import c from 'picocolors'
 import { COMMAND } from '../command.ts'
 import { execInteractive } from '../exec.ts'
 import { flattenLayer } from '../flatten.ts'
-import { assertClean, currentBranch, git, readForkHead } from '../git.ts'
+import { assertClean, currentBranch, git, isAncestor, readForkHead } from '../git.ts'
 import { findPrState } from '../github.ts'
 import { readLayerState } from '../layers.ts'
 import { findLocalStack } from '../local-stack.ts'
@@ -79,6 +79,16 @@ export async function restack(remotes: Remotes, trunk: Trunk): Promise<string[]>
       pushedOid: await readForkHead(remotes.forkRemote, layer.name)
     }))
   )
+  // A lease only detects pushes after the last fetch.
+  // Refuse to discard fetched remote commits missing from the local stack.
+  for (const { ref, oid, pushedOid } of originals) {
+    if (pushedOid && !(await isAncestor(pushedOid, oid))) {
+      throw new Error(
+        `Your fork's copy of \`${ref}\` has commits missing locally. Run \`${COMMAND} sync\` before rebasing.`
+      )
+    }
+  }
+
   const layers = await Promise.all(stack.map(layer => readLayerState(layer, trunk.oid)))
   const plans = planLayers(layers, merged)
   if ('ambiguous' in plans) {

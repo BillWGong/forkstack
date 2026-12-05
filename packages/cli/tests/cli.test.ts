@@ -310,3 +310,48 @@ it.skipIf(windows).each([false, true])(
     )
   }
 )
+
+it.skipIf(windows).each([false, true])(
+  'preserves fetched remote commits before rebasing (diverged: %s)',
+  { timeout: 30_000 },
+  diverged => {
+    const { git, commit, rebase, pushed } = createForkClone()
+    commitTrunk(git)
+    git('checkout', '--quiet', '-b', 'parent')
+    commit('parent', 'first')
+    git('checkout', '--quiet', '-b', 'child')
+    commit('child', 'first')
+    git('push', '--quiet', 'origin', 'main', 'parent', 'child')
+    const oldChild = git('rev-parse', 'child')
+    const remoteHead = pushed(
+      'commit-tree',
+      `${oldChild}^{tree}`,
+      '-p',
+      oldChild,
+      '-m',
+      'another contributor'
+    )
+    expect(remoteHead).toMatch(/^[0-9a-f]{40}$/)
+    pushed('update-ref', 'refs/heads/child', remoteHead)
+    git('fetch', '--quiet', 'origin')
+    if (diverged) {
+      commit('local', 'local work')
+    }
+    git('checkout', '--quiet', 'parent')
+    commit('parent', 'second')
+    git('checkout', '--quiet', 'child')
+    const parent = git('rev-parse', 'parent')
+    const child = git('rev-parse', 'child')
+    const remoteParent = pushed('rev-parse', 'parent')
+
+    const result = rebase()
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('child')
+    expect(result.stderr).toContain('sync')
+    expect(pushed('rev-parse', 'child')).toBe(remoteHead)
+    expect(pushed('rev-parse', 'parent')).toBe(remoteParent)
+    expect(git('rev-parse', 'parent')).toBe(parent)
+    expect(git('rev-parse', 'child')).toBe(child)
+    expect(git('branch', '--show-current')).toBe('child')
+  }
+)
