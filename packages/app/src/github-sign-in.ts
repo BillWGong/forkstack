@@ -6,7 +6,7 @@ export const GITHUB_SIGN_IN_MISSING = 'Sign in with GitHub to continue.'
 export const GITHUB_SIGN_IN_REJECTED =
   'GitHub no longer accepts your sign-in, such as after forkstack was revoked on GitHub. Sign in with GitHub again to continue.'
 
-// GitHub OAuth App tokens don't expire, so a 401 means the grant was revoked.
+// Expired tokens are refreshed before use, so a 401 means the grant was revoked.
 // GraphQL calls get it too: GitHub answers bad credentials with HTTP 401, which `@octokit/request` throws before `@octokit/graphql` reads the body.
 export function isRejectedGithubGrant(error: unknown): boolean {
   return error instanceof RequestError && error.status === 401
