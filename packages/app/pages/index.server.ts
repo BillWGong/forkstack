@@ -14,6 +14,15 @@ export const loader = defineHandler(c => {
 
 export const head = defineHead(() => ({
   title: 'Stacked pull requests from forks',
+  // The production CSS build drops UnoCSS’s font @import. Keep the same families and weights as uno.config.ts.
+  link: import.meta.env.PROD
+    ? [
+        {
+          rel: 'stylesheet',
+          href: 'https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap'
+        }
+      ]
+    : [],
   meta: [
     { name: 'description', content: DESCRIPTION },
     { property: 'og:title', content: 'forkstack' },
