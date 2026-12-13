@@ -32,8 +32,11 @@
   "devDependencies": {
     "@iconify-json/lucide": "catalog:",
     "@iconify-json/octicon": "catalog:",
+    "@types/better-sqlite3": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "better-sqlite3": "catalog:",
+    "drizzle-orm": "catalog:",
     "oxc-transform-react": "catalog:",
     "unocss": "catalog:",
     "void": "catalog:"
