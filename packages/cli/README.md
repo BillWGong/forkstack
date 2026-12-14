@@ -30,4 +30,12 @@ The stack is read from git: each branch builds on the one below it. Nothing is s
 
 Your fork is the `origin` remote, and the upstream repository is the `upstream` remote, or your fork's parent on GitHub. Pass `--fork <remote>` or `--upstream <remote>` to use other remotes.
 
-See the [docs](https://forkstack.dev/docs) for more.
+## Submit a stack
+
+Check that `forkstack submit --help` lists `--dry-run` first. Older versions can ignore the flag and push.
+
+Run `forkstack submit --dry-run` to check the destination, branch order, new and existing PRs, and stack link before pushing. Use the same options you plan to submit with, such as `--draft` or `--exclude <branch>`.
+
+Run `forkstack submit --edit` to write all new PRs in one editor session. For scripts and agents, `forkstack submit --body-file prs.md` reads the same [Markdown format](https://forkstack.dev/docs/contributing#write-pr-descriptions). Use `-` to read from standard input.
+
+Plain `forkstack submit` uses each branch's first unique commit subject as the title and leaves the description empty. All three modes preserve titles and descriptions on existing PRs.

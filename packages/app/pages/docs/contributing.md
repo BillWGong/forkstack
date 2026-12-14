@@ -37,17 +37,55 @@ forkstack expects your fork as the `origin` remote, and the upstream repository 
 
 ## Build a stack
 
-forkstack reads the stack from git: the branches between the trunk and the current branch, in order. Nothing is stored locally. Create each branch on top of the previous one, then submit from any branch in the stack:
+If you already have forkstack installed, check `forkstack submit --help` first. **Upgrade before previewing if `--dry-run` is missing.** Older versions can ignore the flag and push.
+
+forkstack finds the stack from git history. Create each branch on top of the previous one, then preview the stack from any of its branches.
 
 ```sh
 git switch -c refactor-parser main
 # commit the first step
 git switch -c parser-plugins
 # commit the second step, which builds on the first
-forkstack submit
+forkstack submit --dry-run
 ```
 
-`submit` pushes every branch to your fork with `--force-with-lease`, so it never overwrites commits pushed from elsewhere. It opens an upstream PR for each branch that has none, titled and described by the branch's first own commit, then links the stack. Pass `--draft` to open new PRs as drafts.
+The preview shows the destination fork, upstream base, and branches from bottom to top. It tells you which PRs would open, which PR numbers would be reused, and whether the stack link would change. It can fetch the trunk and query GitHub and forkstack. It never pushes or changes PRs, stack links, or comments.
+
+If you spot a temporary branch, pass `--exclude <branch>` for each branch to leave out. Use the same options for the preview and the submission, including any remote overrides and `--draft` to open new PRs as drafts.
+
+## Write PR descriptions
+
+Run `forkstack submit --edit` to open your Git editor once for all new PRs. Each section starts with a branch marker. Keep that line, edit the title on the next line, and explain what this layer changes and why in the Markdown below it.
+
+```text
+<!-- forkstack: refactor-parser -->
+refactor: split the parser into modules
+
+Separate tokenization from parsing so plugins can extend either stage.
+Existing inputs produce the same output.
+
+<!-- forkstack: parser-plugins -->
+feat: load parser plugins
+
+Let callers register a tokenizer for a custom file format.
+The built-in tokenizer still handles other files.
+```
+
+forkstack suggests a title from the first commit unique to each branch. It fills the body with the upstream repository's PR template if there's a single template or a default `pull_request_template.md`. Plain `forkstack submit` uses the suggested titles and leaves new descriptions empty. Existing PR titles and descriptions stay as they are.
+
+Save and close the editor to submit. To cancel, clear the file and save it or exit the editor with an error. A dry run skips the editor.
+
+Scripts and coding agents can pass the same Markdown with `--body-file prs.md` or pipe it to `--body-file -`. Include one section per new PR. forkstack matches sections by branch name and checks them before pushing. You can check the file during a preview.
+
+```sh
+forkstack submit --dry-run --body-file prs.md
+```
+
+When the preview looks right, drop `--dry-run` to submit.
+
+## What submit changes
+
+`submit` pushes the selected branches to your fork with `--force-with-lease`, opens any missing upstream PRs, and links the stack.
 
 forkstack links a stack only from a fork you have admin access to, such as one under your own GitHub account, since it adds a push webhook there to see your pushes.
 

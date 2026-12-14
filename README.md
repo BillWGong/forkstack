@@ -16,7 +16,9 @@ Sign in at [forkstack.dev](https://forkstack.dev/login) and read [Getting starte
 - **[Contributing](https://forkstack.dev/docs/contributing)**: build a stack in your fork and open it upstream.
 - **[For maintainers](https://forkstack.dev/docs/maintainers)**: review, merge and rebase a stack of PRs from a fork.
 
-If you work with a coding agent, install the [forkstack skill](./skills/forkstack/SKILL.md) so it knows when to split work into a stack and which commands to run:
+Check that `forkstack submit --help` lists `--dry-run` before using it. Older versions can ignore the flag and push. Run `forkstack submit --dry-run` to preview the branches and PRs, then `forkstack submit --edit` to write all new PRs in one editor session.
+
+If you work with a coding agent, install the [stacked-prs skill](./skills/stacked-prs/SKILL.md) so it knows when to split work into a stack and which commands to run.
 
 ```sh
 npx skills add liangmiQwQ/forkstack
@@ -40,7 +42,7 @@ Without a CLI, the agent also works out the rebase and push commands from scratc
 
 Rebasing only fixes your side, too. Upstream still sees PRs that all target `main`, with nothing telling reviewers the order, and each diff full of changes from the PRs below it. forkstack shows the stack on every PR and gives each PR a diff of its own changes.
 
-Agents still have a part to play, and forkstack gives them the context they need. The comment on each PR holds a hidden note for AI agents: a reviewing agent learns which commits belong to that PR, and a coding agent learns which branch each change goes to. The [forkstack skill](./skills/forkstack/SKILL.md) tells your own agent when to split work into a stack, how to build one and which command to run.
+The comment on each PR holds a hidden note for AI agents. A reviewing agent learns which commits belong to that PR, and a coding agent learns which branch each change goes to. The [stacked-prs skill](./skills/stacked-prs/SKILL.md) shows agents how to describe each layer and submit the stack with `--body-file`.
 
 ## Sponsor
 
