@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -49,19 +49,24 @@ async function setup() {
 
   vi.mocked(listStacks).mockResolvedValue([])
   vi.mocked(findOpenPr).mockResolvedValue(null)
+  vi.mocked(createPr).mockImplementation((_, __, branch) =>
+    Promise.resolve(branch === 'first' ? first : second)
+  )
+  vi.mocked(createStack).mockResolvedValue(linked.id)
   const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-  return async (...args: string[]) => {
+  const run = async (...args: string[]) => {
     log.mockClear()
     await cli(['--fork', 'mine', '--upstream', 'source', ...args], submit)
     return log.mock.calls.flat().join('\n')
   }
+  return { run, file: join(dir, 'prs.md') }
 }
 
 // Git for Windows crashes when pushing to a local repository on CI.
 const windows = process.platform === 'win32'
 
 it.skipIf(windows)('previews the selected branches, PRs and link without publishing', async () => {
-  const run = await setup()
+  const { run } = await setup()
   await git('branch', 'temporary', 'first')
   vi.mocked(findOpenPr).mockResolvedValueOnce(first)
 
@@ -77,7 +82,7 @@ it.skipIf(windows)('previews the selected branches, PRs and link without publish
 })
 
 it.skipIf(windows)('distinguishes a linked stack from one gaining a new branch', async () => {
-  const run = await setup()
+  const { run } = await setup()
   vi.mocked(listStacks).mockResolvedValue([linked])
   const prs = new Map([
     ['first', first],
@@ -88,4 +93,59 @@ it.skipIf(windows)('distinguishes a linked stack from one gaining a new branch',
   await git('switch', '-c', 'third')
   await git('commit', '--allow-empty', '-m', 'third')
   expect(await run('--dry-run')).toContain('update the stack link')
+})
+
+it.skipIf(windows)('uses only the subject for new PRs and preserves existing PRs', async () => {
+  const { run } = await setup()
+  vi.mocked(findOpenPr).mockResolvedValueOnce(first)
+  await git('commit', '--allow-empty', '-m', 'follow-up')
+
+  await run()
+  expect(createPr).toHaveBeenCalledTimes(1)
+  expect(createPr).toHaveBeenCalledWith(expect.anything(), 'main', 'second', {
+    title: 'feat: second',
+    body: '',
+    draft: false
+  })
+  expect(createStack).toHaveBeenCalledWith([first.id, second.id])
+})
+
+it.skipIf(windows)('matches Markdown to new draft PRs by branch, in any order', async () => {
+  const { run, file } = await setup()
+  await writeFile(
+    file,
+    [
+      '<!-- forkstack: second -->',
+      'feat: support plugins',
+      '',
+      '## Usage',
+      '',
+      'Load a plugin.',
+      '',
+      '<!-- forkstack: first -->',
+      'refactor: split parser',
+      '',
+      'Extract the tokenizer.'
+    ].join('\r\n')
+  )
+
+  await run('--body-file', file, '--draft')
+  expect(createPr).toHaveBeenCalledWith(expect.anything(), 'main', 'first', {
+    title: 'refactor: split parser',
+    body: 'Extract the tokenizer.',
+    draft: true
+  })
+  expect(createPr).toHaveBeenCalledWith(expect.anything(), 'main', 'second', {
+    title: 'feat: support plugins',
+    body: '## Usage\n\nLoad a plugin.',
+    draft: true
+  })
+})
+
+it.skipIf(windows)('checks all descriptions before pushing any branch', async () => {
+  const { run, file } = await setup()
+  await writeFile(file, '<!-- forkstack: first -->\nTitle\n')
+  await expect(run('--body-file', file)).rejects.toThrow('second')
+  expect(await git('ls-remote', 'mine')).toBe('')
+  expect(createPr).not.toHaveBeenCalled()
 })
