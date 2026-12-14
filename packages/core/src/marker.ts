@@ -21,9 +21,11 @@ export function renderComment(stackId: string, stack: PullRequest[], index: numb
     renderList(stack, index),
     merged
       ? 'Every PR in this stack has merged.'
-      : [renderReviewButton(pr.id), renderStackButton(stackId), renderRebaseButton(stackId)].join(
-          ' '
-        )
+      : [
+          renderReviewButton(pr, stack[index - 1]),
+          renderStackButton(stackId),
+          renderRebaseButton(stackId)
+        ].join(' ')
   ].join('\n\n')
 
   const warning = `> [!${notice?.alert ?? 'WARNING'}]\n> ${body.replaceAll('\n', '\n> ')}`
@@ -61,7 +63,7 @@ function renderList(stack: PullRequest[], index: number) {
 }
 
 function renderStackButton(stackId: string) {
-  return renderButton(
+  return renderImageLink(
     `${SITE_URL}/stacks/${stackId}`,
     `${SITE_URL}/buttons/stack`,
     'View the stack'
@@ -69,26 +71,29 @@ function renderStackButton(stackId: string) {
 }
 
 function renderRebaseButton(stackId: string) {
-  return renderButton(
+  return renderImageLink(
     `${SITE_URL}/stacks/${stackId}/restack`,
     `${SITE_URL}/buttons/rebase`,
     'Rebase stack'
   )
 }
 
-function renderReviewButton(prId: string) {
-  return renderButton(
-    `${SITE_URL}/review/${prId}`,
-    `${SITE_URL}/buttons/review`,
-    "Review only this PR's changes"
+function renderReviewButton(pr: PullRequest, parent?: PullRequest) {
+  const review = `${SITE_URL}/review/${pr.id}`
+  // GitHub's own count is already right for the bottom PR.
+  return renderImageLink(
+    review,
+    parent ? `${review}/button.svg` : `${SITE_URL}/buttons/review`,
+    "Review only this PR's changes",
+    parent ? `Changes in #${pr.number} only · #${parent.number} → #${pr.number}` : undefined
   )
 }
 
 // GitHub picks the `<source>` that matches the reader's theme, and the alt text keeps the link usable if the image fails to load.
 // Kept on one line: a line break inside `<a>` renders as an underlined gap, and a tag alone on its line starts a raw HTML block without paragraph spacing.
-function renderButton(href: string, src: string, alt: string) {
+function renderImageLink(href: string, src: string, alt: string, title?: string) {
   return [
-    `<a href="${href}">`,
+    `<a href="${href}"${title ? ` title="${title}"` : ''}>`,
     '<picture>',
     `<source media="(prefers-color-scheme: dark)" srcset="${src}?theme=dark">`,
     `<img src="${src}" alt="${alt}">`,

@@ -10,6 +10,7 @@ import { fetchPrs, searchOpenPrs } from './github.ts'
 import { requirePushHook } from './push-hook.ts'
 import { addCachedSavedPrs } from './stack-cache.ts'
 import { markPrs, syncMarkers, unmarkPrs } from './stack-markers.ts'
+import { clearStackStatus } from './stack-status.ts'
 import { createStack, deleteStack, listStacks, removePrs, replaceStackPrs } from './stack.ts'
 import type { StoredStack } from './stack.ts'
 
@@ -172,6 +173,7 @@ export async function saveMembers(
   // The row is updated, not deleted, so a failed marker write still leaves the original URL working.
   // Comments on PRs that stay are edited in place, so they keep their spot in each PR's timeline.
   await replaceStackPrs(existing, members)
+  await clearStackStatus(existing.id)
   await unmarkPrs(removed)
   await markPrs(members, existing.id)
   await addCachedSavedPrs(userId, members)
@@ -189,6 +191,7 @@ function sharesPr(existing: StoredStack, stack: PullRequest[]) {
 // An archived stack's comments no longer link to forkstack, so they stay on the PRs as a record of the stack.
 export async function unlinkStack(stack: StoredStack): Promise<void> {
   await deleteStack(stack.id)
+  await clearStackStatus(stack.id)
   if (!stack.archivedAt) {
     await unmarkPrs(stack.prs)
   }
@@ -204,6 +207,7 @@ export async function unlinkPrs(stack: StoredStack, prIds: string[]): Promise<vo
   }
 
   await removePrs(gone.map(pr => pr.id))
+  await clearStackStatus(stack.id)
   await unmarkPrs(gone)
 
   // Each remaining comment lists the whole stack, so they are rewritten without the removed PRs.

@@ -47,7 +47,7 @@ vi.mock('void/auth', () => ({ requireAuth: () => ({ id: 'author' }) }))
 vi.mock('../src/account.ts', () => ({ getGithubToken: () => Promise.resolve('token') }))
 vi.mock('void/client', () => ({}))
 vi.mock('void/env', () => ({ env: { GITHUB_BOT_TOKEN: 'bot' } }))
-vi.mock('void/kv', () => ({ kv: { map: () => ({}) } }))
+vi.mock('void/kv', () => ({ kv: { map: () => ({ delete: () => Promise.resolve() }) } }))
 vi.mock('../src/stack-cache.ts', () => ({ addCachedSavedPrs: () => Promise.resolve() }))
 vi.mock('../src/push-hook.ts', () => ({ requirePushHook: () => Promise.resolve() }))
 vi.mock('../src/fork-admin.ts', () => ({

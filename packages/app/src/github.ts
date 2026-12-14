@@ -2,9 +2,13 @@ import type { CommentsByPr, PullRequest } from '@forkstack/core/discovery'
 import type { LayerState } from '@forkstack/core/restack-plan'
 import { countMerged } from '@forkstack/core/stack-health'
 import { graphql, GraphqlResponseError } from '@octokit/graphql'
+import { request } from '@octokit/request'
 
 // GitHub's `nodes(ids:)` accepts at most 100 IDs per call.
 const NODES_LIMIT = 100
+
+// GitHub lists at most 300 files of a comparison, and has no total for the rest.
+const COMPARE_FILES_LIMIT = 300
 
 // Shared by the search and by fetching stored PRs, so both return the same `PullRequest` shape.
 const PR_FIELDS = /* GraphQL */ `
@@ -67,6 +71,20 @@ const PRS_QUERY = /* GraphQL */ `
   query ($ids: [ID!]!) {
     nodes(ids: $ids) {
       ...PrFields
+    }
+  }
+  ${PR_FIELDS}
+`
+
+// The review button can use GitHub's own counts when the review covers the entire PR.
+const COUNTED_PRS_QUERY = /* GraphQL */ `
+  query ($ids: [ID!]!) {
+    nodes(ids: $ids) {
+      ...PrFields
+      ... on PullRequest {
+        additions
+        deletions
+      }
     }
   }
   ${PR_FIELDS}
@@ -293,6 +311,13 @@ export interface RestackState {
   needsSignature: boolean
 }
 
+export interface DiffSize {
+  additions: number
+  deletions: number
+  /** The diff has more files than GitHub lists, so the counts are too low. */
+  partial: boolean
+}
+
 export interface MaintainerEdits {
   state: PullRequest['state']
   maintainerCanModify: boolean
@@ -339,6 +364,42 @@ export async function fetchLogin(token: string): Promise<string> {
 export async function fetchPrs(token: string, ids: string[]): Promise<PullRequest[]> {
   const nodes = await requestNodes<PullRequestNode>(token, PRS_QUERY, ids)
   return nodes.map(toPullRequest)
+}
+
+type Counts = Pick<DiffSize, 'additions' | 'deletions'>
+export type CountedPr = PullRequest & Counts
+
+export async function fetchPrsWithCounts(token: string, ids: string[]): Promise<CountedPr[]> {
+  const nodes = await requestNodes<PullRequestNode & Counts>(token, COUNTED_PRS_QUERY, ids)
+  return nodes.map(node =>
+    Object.assign(toPullRequest(node), { additions: node.additions, deletions: node.deletions })
+  )
+}
+
+export async function fetchDiffSize(
+  token: string,
+  pr: PullRequest,
+  base: string
+): Promise<DiffSize> {
+  const [owner, repo] = pr.baseRepo.split('/')
+  const headers = { authorization: `token ${token}` }
+  const { data } = await request('GET /repos/{owner}/{repo}/compare/{basehead}', {
+    owner,
+    repo,
+    basehead: `${base}...${pr.headOid}`,
+    per_page: 1,
+    headers
+  })
+  const files = data.files
+  // A missing list is not proof of an empty diff. Let the next request retry.
+  if (!files) {
+    throw new Error('GitHub returned a comparison without its files.')
+  }
+  return {
+    additions: files.reduce((sum, file) => sum + file.additions, 0),
+    deletions: files.reduce((sum, file) => sum + file.deletions, 0),
+    partial: files.length >= COMPARE_FILES_LIMIT
+  }
 }
 
 export function fetchMaintainerEdits(token: string, ids: string[]): Promise<MaintainerEdits[]> {

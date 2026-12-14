@@ -37,9 +37,11 @@ Don't merge a PR while an earlier one in the stack is still open. Don't close a 
 
 The comment on a PR lists the stack with the top PR first and the base branch last, and marks the PR you're reading. It links to:
 
-- **Review only this PR's changes**, a diff without the PRs below it.
+- **Review diff**, a diff without the PRs below it.
 - **View the stack**, the stack page.
 - **Rebase stack**, the page where you can start a rebase if you have permission.
+
+On every PR above the bottom one, the **Review diff** button shows the lines added and removed by that PR alone. The count in GitHub's header includes the PRs below it.
 
 The stack page is where the live state, checks and review of each PR are shown.
 
