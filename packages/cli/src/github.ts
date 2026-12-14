@@ -10,6 +10,17 @@ export interface PrRef {
   url: string
 }
 
+const PR_TEMPLATES_QUERY = /* GraphQL */ `
+  query ($owner: String!, $name: String!) {
+    repository(owner: $owner, name: $name) {
+      pullRequestTemplates {
+        filename
+        body
+      }
+    }
+  }
+`
+
 const HEAD_PRS_QUERY = /* GraphQL */ `
   query ($owner: String!, $name: String!, $ref: String!) {
     repository(owner: $owner, name: $name) {
@@ -55,6 +66,22 @@ interface LatestPrStateResult {
       nodes: { state: PullRequest['state']; headRepository: { nameWithOwner: string } | null }[]
     }
   }
+}
+
+interface PrTemplatesResult {
+  repository: { pullRequestTemplates: { filename: string | null; body: string | null }[] | null }
+}
+
+export async function getPrTemplate(upstream: string): Promise<string> {
+  const [owner, name] = upstream.split('/')
+  const result = await graphql<PrTemplatesResult>(PR_TEMPLATES_QUERY, { owner, name })
+  const templates = result.repository.pullRequestTemplates ?? []
+  // Don't choose between several templates meant for different kinds of changes.
+  const template =
+    templates.length === 1
+      ? templates[0]
+      : templates.find(item => item.filename?.toLowerCase() === 'pull_request_template.md')
+  return template?.body ?? ''
 }
 
 export async function findOpenPr(remotes: Remotes, branch: string): Promise<PrRef | null> {
