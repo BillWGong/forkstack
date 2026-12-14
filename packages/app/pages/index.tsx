@@ -94,7 +94,7 @@ const HEADING =
 const DESCRIPTION =
   'mt-4 leading-relaxed text-pretty text-neutral-600 lg:text-lg dark:text-neutral-400'
 const GUIDE_LINK =
-  'mt-5 inline-flex items-center gap-1 font-medium hover:underline hover:underline-offset-4'
+  'mt-5 flex w-fit items-center gap-1 font-medium hover:underline hover:underline-offset-4'
 
 function ReviewSection() {
   return (
@@ -127,7 +127,8 @@ function MergeSection() {
           <code className='font-mono text-[0.9em]'>main</code> even when the contributor is offline.
         </p>
         <p className={DESCRIPTION}>
-          Maintainers don’t need to install anything or grant write access upstream.
+          You can review and merge without installing forkstack or giving it write access to your
+          repository.
         </p>
         <Link href='/docs/maintainers' className={GUIDE_LINK}>
           Guide for maintainers
