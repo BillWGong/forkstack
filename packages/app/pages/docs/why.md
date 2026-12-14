@@ -25,7 +25,7 @@ Most open source contributors can't. Their branches live in a fork, and a PR fro
 
 forkstack keeps the last approach, where every PR targets `main`, and fixes what's missing:
 
-- **The order is visible.** Every PR in the stack gets a comment listing the stack bottom to top, with the live state, checks and review of each PR.
+- **The order is visible.** The comment on each PR lists the stack with the top PR first. The linked stack page shows each PR's status, checks and reviews.
 - **Each PR reviews on its own.** The comment links to a diff with only the changes that PR adds.
 - **Merges don't need cleanup.** After the bottom PR merges, forkstack rebases the rest of the stack onto `main`, so the next PR is ready to merge.
 - **Contributors keep using git.** The stack is just branches built on top of each other. `forkstack submit` pushes them, opens the PRs and links them.
@@ -40,7 +40,7 @@ Without a CLI, the agent also works out the rebase and push commands from scratc
 
 Rebasing only fixes your side, too. Upstream still sees PRs that all target `main`, with nothing telling reviewers the order, and each diff full of changes from the PRs below it. forkstack shows the stack on every PR and gives each PR a diff of its own changes.
 
-The comment on each PR holds a hidden note for AI agents. A reviewing agent learns which commits belong to that PR, and a coding agent learns which branch each change goes to. The [stacked-prs skill](https://github.com/liangmiQwQ/forkstack/blob/main/skills/stacked-prs/SKILL.md) shows agents how to describe each layer and submit the stack with `--body-file`.
+The comment on each PR also guides AI agents. A reviewing agent learns which commits belong to that PR, and a coding agent learns which branch each change goes to. The [stacked-prs skill](/docs/contributing#recommended-agent-skills) shows agents how to describe each layer and submit the stack with `--body-file`.
 
 ## Nothing to install upstream
 

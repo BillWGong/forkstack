@@ -31,9 +31,15 @@ Then sign in to forkstack once. It opens a link on forkstack.dev in your browser
 forkstack login
 ```
 
-The CLI then saves a forkstack token for its calls to forkstack, in `~/.config/forkstack/credentials.json`, or `$XDG_CONFIG_HOME/forkstack` if that is set, or under `%APPDATA%` on Windows. It still uses `gh` for GitHub work such as opening PRs. Over SSH, the link is printed too, so open it on any device. In CI, set `FORKSTACK_TOKEN` to the token from that file instead. If you already used forkstack, upgrade the CLI first, then run `forkstack login` again; an older CLI still sends the token of `gh` and can't finish sign-in.
-
 forkstack expects your fork as the `origin` remote, and the upstream repository as the `upstream` remote. Without an `upstream` remote, it uses your fork's parent on GitHub. Pass `--fork <remote>` or `--upstream <remote>` to any command to use other remotes.
+
+## Recommended agent skills
+
+If you use a coding agent, we recommend the [`stacked-prs` skill](https://github.com/liangmiQwQ/forkstack/blob/main/skills/stacked-prs/SKILL.md). It helps your agent split a change into reviewable PRs, write a description for each one and apply review feedback to the right branch.
+
+```sh
+npx skills add liangmiQwQ/forkstack
+```
 
 ## Build a stack
 
@@ -111,7 +117,7 @@ After forkstack rebases on GitHub, your local branches are behind. Bring them up
 forkstack sync
 ```
 
-It pulls each branch from your fork and replays any commits you made locally on top. Then it rebases the stack like `forkstack rebase`, pushes the branches that differ from your fork, and deletes the branches whose PRs merged. When a branch conflicts while pulling, resolve it, run `git rebase --continue`, then run `forkstack sync` again.
+It pulls each branch from your fork and replays any commits you made locally on top. Then it rebases the stack like `forkstack rebase`, pushes the branches that differ from your fork, and deletes local branches for merged PRs unless they have unpushed commits. When a branch conflicts while pulling, resolve it, run `git rebase --continue`, then run `forkstack sync` again.
 
 ## Signed commits
 
