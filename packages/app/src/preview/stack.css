@@ -1,0 +1,165 @@
+article {
+  height: 100%;
+  padding: 46px 68px;
+  color: #171717;
+  background: white;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  --size: 33px;
+  --inset: 26px;
+  font-size: var(--size);
+}
+
+article::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(circle, #dedede 1.4px, transparent 1.6px) center / 23px 23px;
+  mask-image: linear-gradient(145deg, transparent 10%, black 100%);
+}
+
+.large {
+  padding: 70px 76px;
+  --size: 39px;
+  --inset: 34px;
+}
+
+header,
+li {
+  display: flex;
+  align-items: center;
+}
+
+header {
+  gap: 10px;
+  font-weight: 630;
+  letter-spacing: -0.035em;
+}
+
+svg {
+  flex: none;
+  width: 1em;
+  height: 1em;
+}
+
+header span {
+  margin-left: auto;
+  color: #555;
+  font-size: 0.85em;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+h1,
+code {
+  font-family: 'IBM Plex Mono', monospace;
+  font-weight: 500;
+}
+
+h1 {
+  flex: none;
+  font-size: 1.4em;
+  line-height: 1.25;
+  letter-spacing: -0.03em;
+  margin: 0.45em 0 0.6em;
+}
+
+header svg {
+  color: #171717;
+}
+
+.large h1 {
+  margin: 0.8em 0;
+}
+
+h1,
+li span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+ol {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.44em;
+}
+
+.large ol {
+  gap: 0.9em;
+}
+
+li {
+  flex: 1;
+  max-height: 114px;
+  padding: 0 var(--inset);
+  gap: 0.65em;
+  border: 2px solid #dedede;
+  border-radius: 0.5em;
+  background: white;
+  box-shadow: 0 3px 8px #00000009;
+  letter-spacing: -0.02em;
+  font-weight: 540;
+  --state: #147741;
+}
+
+ol:has(li + li)::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  left: calc(var(--inset) + 0.5em);
+  top: 12%;
+  bottom: 12%;
+  width: 3px;
+  background: #cdcdcd;
+}
+
+code {
+  color: #595959;
+  font-size: 0.85em;
+}
+
+b {
+  margin-left: auto;
+  font-weight: 550;
+  font-size: 0.8em;
+}
+
+.Merged {
+  --state: #7c3ac4;
+}
+.Closed {
+  --state: #be2424;
+}
+.Draft {
+  --state: #606060;
+}
+li svg,
+b {
+  color: var(--state);
+}
+
+.more {
+  flex: none;
+  height: 1.05em;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: #606060;
+  --state: #606060;
+}
+
+.more svg {
+  border: 2px solid #d9d9d9;
+  background: white;
+  border-radius: 50%;
+  padding: 3px;
+}

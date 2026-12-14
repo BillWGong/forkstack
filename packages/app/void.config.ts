@@ -22,9 +22,11 @@ export default defineConfig({
     build: 'pnpm exec vp build'
   },
   routing: {
-    typedRoutes: true
+    typedRoutes: true,
+    revalidate: { '/stacks/*/preview.png': 300 }
   },
   worker: {
-    compatibility_date: '2026-02-24'
+    // Browser Run's screenshot API renders the stack preview.
+    compatibility_date: '2026-03-24'
   }
 })

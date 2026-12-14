@@ -8,6 +8,7 @@ import type { PageParams } from 'void/routes'
 import { needsGithubSignIn } from '../../../../src/github-sign-in.ts'
 import { canRebase } from '../../../../src/rebase-access.ts'
 import { readRestackStatus, restackIfMerged } from '../../../../src/restack-job.ts'
+import { socialPreview } from '../../../../src/social-preview.ts'
 import { archiveIfMerged, deletionDate } from '../../../../src/stack-archive.ts'
 import { syncMarkers } from '../../../../src/stack-markers.ts'
 import { describeStack } from '../../../../src/stack-notice.ts'
@@ -71,6 +72,15 @@ function hideOnSignIn(error: unknown): false {
   throw error
 }
 
-export const head = defineHead<Props>((_c, { repo }) => ({
-  title: `Stack · ${repo.baseRepo}`
-}))
+export const head = defineHead<Props>((_c, { stackId, repo, prCount }) => {
+  const path = `/stacks/${stackId}`
+  const summary = `${prCount} pull request${prCount === 1 ? '' : 's'} in ${repo.baseRepo}`
+  const description = `Review the stack from ${repo.headRepo} and see the merge order, checks and reviews for each pull request.`
+  return {
+    title: `Stack · ${repo.baseRepo}`,
+    meta: socialPreview(path, `${summary} · forkstack`, description, {
+      url: `${path}/preview.png`,
+      alt: `${summary}, stacked in merge order from bottom to top.`
+    })
+  }
+})
