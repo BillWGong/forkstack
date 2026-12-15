@@ -8,24 +8,24 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     <>
       <NavigationProgress />
       <header className='border-b border-neutral-500/20'>
-        <div className='mx-auto flex h-14 max-w-5xl items-center gap-6 px-6'>
+        <div className='mx-auto flex h-14 max-w-5xl items-center justify-between gap-2 px-4 sm:justify-start sm:gap-6 sm:px-6'>
           <Link href='/dashboard' className='flex items-center gap-2 font-semibold'>
             <span className='i-lucide-layers' />
             forkstack
           </Link>
 
           <nav className='flex items-center gap-1'>
-            <Link href='/dashboard' className='nav-link'>
-              <span className='i-lucide-layout-dashboard' />
-              Dashboard
+            <Link href='/dashboard' className='nav-link max-sm:px-1.5'>
+              <span className='i-lucide-layout-dashboard min-[356px]:max-[479px]:hidden' />
+              <span className='max-[355px]:sr-only'>Dashboard</span>
             </Link>
-            <Link href='/settings/account' activeMatch='prefix' className='nav-link'>
-              <span className='i-lucide-settings' />
-              Settings
+            <Link href='/settings/account' activeMatch='prefix' className='nav-link max-sm:px-1.5'>
+              <span className='i-lucide-settings min-[356px]:max-[479px]:hidden' />
+              <span className='max-[355px]:sr-only'>Settings</span>
             </Link>
-            <Link href='/docs' className='nav-link'>
-              <span className='i-lucide-book-open' />
-              Docs
+            <Link href='/docs' className='nav-link max-sm:px-1.5'>
+              <span className='i-lucide-book-open min-[356px]:max-[479px]:hidden' />
+              <span className='max-[355px]:sr-only'>Docs</span>
             </Link>
           </nav>
 
@@ -41,7 +41,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <main className='mx-auto max-w-5xl px-6 py-10'>{children}</main>
+      <main className='mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-10'>{children}</main>
     </>
   )
 }
@@ -49,7 +49,10 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 // A thin bar at the top tells users a click is being handled while the next page or an action loads.
 function NavigationProgress() {
   const navigation = useNavigation()
-  if (navigation.state === 'idle') {
+  if (
+    navigation.state === 'idle' ||
+    (navigation.location?.pathname === '/settings/extras' && navigation.method !== 'GET')
+  ) {
     return null
   }
 

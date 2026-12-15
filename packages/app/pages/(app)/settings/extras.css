@@ -1,0 +1,74 @@
+.extras {
+  container-type: inline-size;
+}
+.extras .picker {
+  width: min(22rem, 100cqi);
+}
+.extras .repo-row,
+.extras .fold {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr;
+}
+.extras .repo-row[data-open='true'] {
+  --rows: 1fr;
+  --angle: 90deg;
+  --summary: none;
+  --wrap: normal;
+}
+.extras .fold {
+  grid-template-rows: var(--rows, 0fr);
+}
+.extras .disclosure {
+  rotate: var(--angle, 0deg);
+}
+.extras .summary {
+  display: var(--summary, inline);
+}
+.extras .repo-row .font-mono {
+  white-space: var(--wrap, nowrap);
+  overflow-wrap: anywhere;
+}
+.extras .delayed-spinner {
+  visibility: hidden;
+  animation:
+    extras-saving 0s 0.3s forwards,
+    spin 1s linear infinite;
+}
+@keyframes extras-saving {
+  to {
+    visibility: visible;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .extras .repo-row,
+  .extras .fold {
+    transition: grid-template-rows 200ms cubic-bezier(0.22, 0.7, 0.26, 1);
+  }
+  @starting-style {
+    .extras .repo-row[data-new='true'] {
+      grid-template-rows: 0fr;
+    }
+  }
+}
+@container (max-width: 24rem) {
+  .extras .picker input {
+    font-size: 16px;
+  }
+  .extras [role='switch'] span[id] {
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .extras .delayed-spinner {
+    animation: extras-saving 0s 0.3s forwards;
+  }
+}
+@container (max-width: 17rem) {
+  .extras .picker {
+    right: auto;
+    left: 0;
+    width: 100cqi;
+  }
+}
