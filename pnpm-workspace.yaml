@@ -11,6 +11,7 @@ catalog:
   '@octokit/request': ^10.0.19
   '@octokit/request-error': ^7.1.2
   '@octokit/webhooks-methods': ^6.0.0
+  '@types/better-sqlite3': ^7.6.13
   '@types/node': ^26.6.12
   '@types/react': ^19.3.3
   '@types/react-dom': ^19.3.0
@@ -18,7 +19,9 @@ catalog:
   '@void/md': ^1.14.0
   '@void/react': ^1.14.0
   better-auth: ^1.7.30
+  better-sqlite3: ^13.2.0
   bumpp: ^12.3.0
+  drizzle-orm: ^0.45.4
   gunshi: ^0.37.3
   hono: ^4.13.23
   open: ^11.0.4

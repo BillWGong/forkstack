@@ -6,7 +6,7 @@ import { kv } from 'void/kv'
 
 import { getGithubToken } from './account.ts'
 import { githubSignInRejected, isRejectedGithubGrant } from './github-sign-in.ts'
-import { fetchMaintainerEdits, fetchViewerPermission } from './github.ts'
+import { canWrite, fetchMaintainerEdits, fetchViewerPermission } from './github.ts'
 import { getStack } from './stack.ts'
 import type { StoredStack } from './stack.ts'
 
@@ -15,8 +15,6 @@ import type { StoredStack } from './stack.ts'
 const TTL_SECONDS = 60
 
 const writeAccessByUser = kv.map<boolean>('write-access')
-
-const WRITE_PERMISSIONS = new Set(['WRITE', 'MAINTAIN', 'ADMIN'])
 
 // Stack IDs show up in every PR's bot comment, so each web rebase request checks the caller may start one.
 export async function findRebasableStack(
@@ -60,7 +58,7 @@ async function hasWriteAccess(c: CloudContext, userId: string, repo: string): Pr
 
   try {
     const token = await getGithubToken(c, userId)
-    const access = WRITE_PERMISSIONS.has((await fetchViewerPermission(token, repo)) ?? '')
+    const access = canWrite(await fetchViewerPermission(token, repo))
     await writeAccessByUser.put(key, access, { ttl: TTL_SECONDS })
     return access
   } catch (error) {

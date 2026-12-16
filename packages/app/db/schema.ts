@@ -1,4 +1,4 @@
-import { index, integer, sqliteTable, text } from 'void/schema-d1'
+import { index, integer, primaryKey, sqliteTable, text } from 'void/schema-d1'
 
 import { userTable } from '../.void/better-auth-schema.ts'
 import type { RestackStatus } from '../src/restack-status.ts'
@@ -17,6 +17,8 @@ export const stackTable = sqliteTable(
     restackStatus: text('restackStatus', { mode: 'json' }).$type<RestackStatus>(),
     // The highest merged PR that already started a rebase by itself, so each merge does it only once.
     restackedMergeId: text('restackedMergeId'),
+    // Open layer heads produced by the last successful restack.
+    restackHeads: text('restackHeads', { mode: 'json' }).$type<Record<string, string>>(),
     // Set once every PR merged. The stack stays readable for a while, then is deleted with its bot comments.
     archivedAt: integer('archivedAt', { mode: 'timestamp_ms' }),
     createdAt: integer('createdAt', { mode: 'timestamp_ms' })
@@ -87,3 +89,45 @@ export const cliLoginTable = sqliteTable('cli_login', {
     .notNull()
     .$defaultFn(() => new Date())
 })
+
+// Extras are configured per fork, including forks with no linked stack. The enabled time prevents a newly enabled tool from cleaning up old PRs.
+export const extrasForkTable = sqliteTable(
+  'extras_fork',
+  {
+    userId: text('userId')
+      .notNull()
+      .references(() => userTable.id, { onDelete: 'cascade' }),
+    fork: text('fork').notNull(),
+    deleteEnabledAt: integer('deleteEnabledAt', { mode: 'timestamp_ms' }),
+    syncEnabledAt: integer('syncEnabledAt', { mode: 'timestamp_ms' }),
+    // Only advanced after a complete search page sequence; a 24-hour overlap covers GitHub's search indexing delay.
+    mergedScanAt: integer('mergedScanAt', { mode: 'timestamp_ms' }),
+    createdAt: integer('createdAt', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date())
+  },
+  table => [primaryKey({ columns: [table.userId, table.fork] })]
+)
+
+// One row per merged PR and user. A skipped action is complete for this PR; a waiting restack remains pending and is checked again next hour.
+export const extrasPrTable = sqliteTable(
+  'extras_pr',
+  {
+    userId: text('userId')
+      .notNull()
+      .references(() => userTable.id, { onDelete: 'cascade' }),
+    prId: text('prId').notNull(),
+    fork: text('fork').notNull(),
+    headRef: text('headRef').notNull(),
+    // Null only when GitHub's timeline cannot prove the head at merge time; branch cleanup then stays disabled for this PR.
+    headOid: text('headOid'),
+    mergedAt: integer('mergedAt', { mode: 'timestamp_ms' }).notNull(),
+    // Set after deletion, an idempotent already-gone result, or a permanent safety skip. Null means a later scan may retry, including a waiting restack.
+    branchHandledAt: integer('branchHandledAt', { mode: 'timestamp_ms' }),
+    defaultHandledAt: integer('defaultHandledAt', { mode: 'timestamp_ms' }),
+    createdAt: integer('createdAt', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date())
+  },
+  table => [primaryKey({ columns: [table.userId, table.prId] })]
+)
