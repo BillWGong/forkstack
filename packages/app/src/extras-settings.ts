@@ -1,28 +1,17 @@
 import { extrasForkTable, extrasPrTable } from '@schema'
-import { and, asc, db, eq, isNull, or } from 'void/db'
+import { and, asc, db, eq, isNotNull, isNull, or, sql } from 'void/db'
 
-export type ExtrasFeature = 'deleteMergedBranch' | 'syncDefaultBranch'
+import { pendingActions } from './extras-policy.ts'
 
-export interface ExtrasFork {
-  userId: string
-  fork: string
-  deleteMergedBranch: boolean
-  syncDefaultBranch: boolean
-  deleteEnabledAt: Date | null
-  syncEnabledAt: Date | null
-  mergedScanAt: Date | null
-}
+export type ExtrasFork = typeof extrasForkTable.$inferSelect
+export type ExtrasPr = typeof extrasPrTable.$inferSelect
 
-export interface ExtrasPr {
-  userId: string
-  prId: string
-  fork: string
-  headRef: string
-  headOid: string | null
-  mergedAt: Date
-  branchHandledAt: Date | null
-  defaultHandledAt: Date | null
-}
+const fields = {
+  deleteMergedBranch: { enabled: 'deleteEnabledAt', handled: 'branchHandledAt' },
+  syncDefaultBranch: { enabled: 'syncEnabledAt', handled: 'defaultHandledAt' }
+} as const
+
+type ExtrasFeature = keyof typeof fields
 
 export function listExtrasForks(userId: string): Promise<ExtrasFork[]> {
   return db
@@ -32,105 +21,103 @@ export function listExtrasForks(userId: string): Promise<ExtrasFork[]> {
     .orderBy(asc(extrasForkTable.fork))
 }
 
-export async function findExtrasFork(userId: string, fork: string): Promise<ExtrasFork | null> {
-  const rows = await listExtrasForks(userId)
-  return rows.find(row => row.fork.toLowerCase() === fork.toLowerCase()) ?? null
+export async function findExtrasFork(userId: string, fork: string) {
+  return db
+    .select()
+    .from(extrasForkTable)
+    .where(
+      and(eq(extrasForkTable.userId, userId), sql`${extrasForkTable.fork} = ${fork} COLLATE NOCASE`)
+    )
+    .get()
 }
 
 export async function addExtrasFork(userId: string, fork: string): Promise<void> {
   await db.insert(extrasForkTable).values({ userId, fork }).onConflictDoNothing()
 }
 
-export async function setExtrasFeature(
-  fork: ExtrasFork,
-  feature: ExtrasFeature,
-  enabled: boolean
-): Promise<void> {
-  if (fork[feature] === enabled) {
+export async function setExtrasFeature(fork: ExtrasFork, feature: ExtrasFeature, enabled: boolean) {
+  const keys = fields[feature]
+  if ((fork[keys.enabled] !== null) === enabled) {
     return
   }
 
-  const now = new Date()
-  const values =
-    feature === 'deleteMergedBranch'
-      ? { deleteMergedBranch: enabled, deleteEnabledAt: enabled ? now : null }
-      : { syncDefaultBranch: enabled, syncEnabledAt: enabled ? now : null }
-
   await db
     .update(extrasForkTable)
-    .set(values)
+    .set({ [keys.enabled]: enabled ? new Date() : null })
     .where(and(eq(extrasForkTable.userId, fork.userId), eq(extrasForkTable.fork, fork.fork)))
 
   if (!enabled) {
-    // Queued messages and later hourly scans must not execute an authorization the user has withdrawn.
-    const handledAt =
-      feature === 'deleteMergedBranch'
-        ? { branchHandledAt: new Date() }
-        : { defaultHandledAt: new Date() }
     await db
       .update(extrasPrTable)
-      .set(handledAt)
+      .set({ [keys.handled]: new Date() })
       .where(
         and(
           eq(extrasPrTable.userId, fork.userId),
           eq(extrasPrTable.fork, fork.fork),
-          isNull(
-            feature === 'deleteMergedBranch'
-              ? extrasPrTable.branchHandledAt
-              : extrasPrTable.defaultHandledAt
-          )
+          isNull(extrasPrTable[keys.handled])
         )
       )
   }
 }
 
-export async function listEnabledExtrasForks(userId: string): Promise<ExtrasFork[]> {
-  const forks = await listExtrasForks(userId)
-  return forks.filter(fork => fork.deleteMergedBranch || fork.syncDefaultBranch)
+const enabled = or(
+  isNotNull(extrasForkTable.deleteEnabledAt),
+  isNotNull(extrasForkTable.syncEnabledAt)
+)
+
+export function listEnabledExtrasForks(userId: string): Promise<ExtrasFork[]> {
+  return db
+    .select()
+    .from(extrasForkTable)
+    .where(and(eq(extrasForkTable.userId, userId), enabled))
 }
 
 export async function listExtrasUserIds(): Promise<string[]> {
   const rows = await db
-    .select({ userId: extrasForkTable.userId })
+    .selectDistinct({ userId: extrasForkTable.userId })
     .from(extrasForkTable)
-    .where(
-      or(eq(extrasForkTable.deleteMergedBranch, true), eq(extrasForkTable.syncDefaultBranch, true))
-    )
-  return [...new Set(rows.map(row => row.userId))]
+    .where(enabled)
+  return rows.map(row => row.userId)
 }
 
-export async function markExtrasScan(userId: string, fork: string, at: Date): Promise<void> {
+export async function markExtrasScan(userId: string, fork: string, at: Date) {
   await db
     .update(extrasForkTable)
     .set({ mergedScanAt: at })
     .where(and(eq(extrasForkTable.userId, userId), eq(extrasForkTable.fork, fork)))
 }
 
-export async function recordMergedPr(input: {
-  userId: string
-  prId: string
-  fork: string
-  headRef: string
-  mergedAt: Date
-}): Promise<boolean> {
-  const rows = await db
+export async function recordMergedPr(
+  fork: ExtrasFork,
+  pr: Pick<ExtrasPr, 'prId' | 'headRef' | 'mergedAt'>
+) {
+  const actions = pendingActions(fork, pr)
+  if (!actions.deleteMergedBranch && !actions.syncDefaultBranch) {
+    return
+  }
+
+  const now = new Date()
+  await db
     .insert(extrasPrTable)
-    .values(input)
+    .values({
+      ...pr,
+      userId: fork.userId,
+      fork: fork.fork,
+      branchHandledAt: actions.deleteMergedBranch ? null : now,
+      defaultHandledAt: actions.syncDefaultBranch ? null : now
+    })
     .onConflictDoNothing()
-    .returning({ prId: extrasPrTable.prId })
-  return rows.length > 0
 }
 
-export async function getExtrasPr(userId: string, prId: string): Promise<ExtrasPr | null> {
-  const row = await db
+export async function getExtrasPr(userId: string, prId: string) {
+  return db
     .select()
     .from(extrasPrTable)
     .where(and(eq(extrasPrTable.userId, userId), eq(extrasPrTable.prId, prId)))
     .get()
-  return row ?? null
 }
 
-export async function listPendingExtrasPrs(userId: string): Promise<ExtrasPr[]> {
+export function listPendingExtrasPrs(userId: string): Promise<ExtrasPr[]> {
   const branchPending = isNull(extrasPrTable.branchHandledAt)
   const defaultPending = isNull(extrasPrTable.defaultHandledAt)
   return db
@@ -139,34 +126,9 @@ export async function listPendingExtrasPrs(userId: string): Promise<ExtrasPr[]> 
     .where(and(eq(extrasPrTable.userId, userId), or(branchPending, defaultPending)))
 }
 
-export async function markUnenabledFeaturesHandled(
-  userId: string,
-  prId: string,
-  features: { delete: boolean; sync: boolean }
-): Promise<void> {
-  // Nothing to mark, and Drizzle rejects an empty `set`.
-  if (features.delete && features.sync) {
-    return
-  }
+export async function markExtrasHandled(userId: string, prId: string, feature: ExtrasFeature) {
   await db
     .update(extrasPrTable)
-    .set({
-      ...(features.delete ? {} : { branchHandledAt: new Date() }),
-      ...(features.sync ? {} : { defaultHandledAt: new Date() })
-    })
-    .where(and(eq(extrasPrTable.userId, userId), eq(extrasPrTable.prId, prId)))
-}
-export async function markExtrasHandled(
-  userId: string,
-  prId: string,
-  feature: ExtrasFeature
-): Promise<void> {
-  const values =
-    feature === 'deleteMergedBranch'
-      ? { branchHandledAt: new Date() }
-      : { defaultHandledAt: new Date() }
-  await db
-    .update(extrasPrTable)
-    .set(values)
+    .set({ [fields[feature].handled]: new Date() })
     .where(and(eq(extrasPrTable.userId, userId), eq(extrasPrTable.prId, prId)))
 }

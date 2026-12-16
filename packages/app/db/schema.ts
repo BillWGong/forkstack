@@ -17,8 +17,7 @@ export const stackTable = sqliteTable(
     restackStatus: text('restackStatus', { mode: 'json' }).$type<RestackStatus>(),
     // The highest merged PR that already started a rebase by itself, so each merge does it only once.
     restackedMergeId: text('restackedMergeId'),
-    // The last successful restack and the open-layer heads it finished with, kept after the visible status expires.
-    restackSucceededAt: integer('restackSucceededAt', { mode: 'timestamp_ms' }),
+    // Open layer heads produced by the last successful restack.
     restackHeads: text('restackHeads', { mode: 'json' }).$type<Record<string, string>>(),
     // Set once every PR merged. The stack stays readable for a while, then is deleted with its bot comments.
     archivedAt: integer('archivedAt', { mode: 'timestamp_ms' }),
@@ -99,8 +98,6 @@ export const extrasForkTable = sqliteTable(
       .notNull()
       .references(() => userTable.id, { onDelete: 'cascade' }),
     fork: text('fork').notNull(),
-    deleteMergedBranch: integer('deleteMergedBranch', { mode: 'boolean' }).notNull().default(false),
-    syncDefaultBranch: integer('syncDefaultBranch', { mode: 'boolean' }).notNull().default(false),
     deleteEnabledAt: integer('deleteEnabledAt', { mode: 'timestamp_ms' }),
     syncEnabledAt: integer('syncEnabledAt', { mode: 'timestamp_ms' }),
     // Only advanced after a complete search page sequence; a 24-hour overlap covers GitHub's search indexing delay.

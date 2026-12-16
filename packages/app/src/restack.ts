@@ -6,7 +6,7 @@ import { env } from 'void/env'
 import { readGithubToken } from './account.ts'
 import { createGit } from './git.ts'
 import type { Git, RefUpdate } from './git.ts'
-import { fetchRestackState, fetchViewerPermission } from './github.ts'
+import { canWrite, fetchRestackState, fetchViewerPermission } from './github.ts'
 import { replayLayer } from './replay.ts'
 import { findSigningKey, loadSigner } from './signing-key.ts'
 import type { Signer } from './signing.ts'
@@ -25,8 +25,6 @@ export type RestackResult =
 
 // Each replayed commit costs about five GitHub requests, and a Worker invocation can only make so many.
 const MAX_COMMITS = 100
-
-const PUSH_PERMISSIONS = new Set(['WRITE', 'MAINTAIN', 'ADMIN'])
 
 async function inspectRestack(token: string, prIds: string[]) {
   const state = await fetchRestackState(token, prIds)
@@ -133,7 +131,7 @@ async function restackAs(
 
   // 2. Replay the commits in the fork, on a scratch branch the merge API can work on
   // Checked when the job runs, since the owner may have lost access after saving the stack.
-  if (!PUSH_PERMISSIONS.has((await fetchViewerPermission(token, state.repo)) ?? '')) {
+  if (!canWrite(await fetchViewerPermission(token, state.repo))) {
     return { state: 'no-access', repo: state.repo }
   }
 

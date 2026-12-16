@@ -130,22 +130,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "deleteMergedBranch": {
-          "name": "deleteMergedBranch",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
-        },
-        "syncDefaultBranch": {
-          "name": "syncDefaultBranch",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
-        },
         "deleteEnabledAt": {
           "name": "deleteEnabledAt",
           "type": "integer",
@@ -441,13 +425,6 @@
         "restackedMergeId": {
           "name": "restackedMergeId",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "restackSucceededAt": {
-          "name": "restackSucceededAt",
-          "type": "integer",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false

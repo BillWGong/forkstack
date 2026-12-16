@@ -12,7 +12,9 @@ import {
   listExtrasForks,
   setExtrasFeature
 } from '../../../src/extras-settings.ts'
+import type { ExtrasFork } from '../../../src/extras-settings.ts'
 import { withGithubSignIn } from '../../../src/github-sign-in.ts'
+import { canWrite } from '../../../src/github.ts'
 
 export type Props = InferProps<typeof loader>
 
@@ -30,15 +32,9 @@ export const loader = defineHandler(async c => {
     })
   ])
   return {
-    expansionKey: `forkstack:extras:expanded:${encodeURIComponent(user.id)}`,
     forks: forks.map(publicFork),
     availableForks: viewerForks
-      .filter(
-        fork =>
-          fork.viewerPermission === 'ADMIN' ||
-          fork.viewerPermission === 'MAINTAIN' ||
-          fork.viewerPermission === 'WRITE'
-      )
+      .filter(fork => canWrite(fork.viewerPermission))
       .map(fork => fork.nameWithOwner)
   }
 })
@@ -85,7 +81,7 @@ const setFeature = defineHandler.withValidator({
   if (body.enabled) {
     const token = await getGithubToken(c, user.id)
     const metadata = await withGithubSignIn(fetchForkMetadata(token, fork.fork))
-    if (!metadata || !canWrite(metadata.viewerPermission)) {
+    if (!metadata?.isFork || !canWrite(metadata.viewerPermission)) {
       throw new HTTPException(403, {
         message: `forkstack no longer has write access to ${fork.fork}. Restore access before enabling Extras.`
       })
@@ -100,47 +96,24 @@ export const actions = {
   setFeature: definePageAction(setFeature, { reload: false })
 }
 
-function publicFork(fork: Awaited<ReturnType<typeof listExtrasForks>>[number]) {
+function publicFork(fork: ExtrasFork) {
   return {
     fork: fork.fork,
-    deleteMergedBranch: fork.deleteMergedBranch,
-    syncDefaultBranch: fork.syncDefaultBranch
+    deleteMergedBranch: fork.deleteEnabledAt !== null,
+    syncDefaultBranch: fork.syncEnabledAt !== null
   }
 }
 
 function normalizeFork(value: string): string {
   const fork = value
     .trim()
-    .replace(/^https:\/\/github\.com\//, '')
-    .replace(/\.git\/?$/, '')
+    .replace(/^https?:\/\/github\.com\//i, '')
+    .replace(/\/$/, '')
+    .replace(/\.git$/i, '')
   if (!/^[^/\s]+\/[^/\s]+$/.test(fork)) {
     throw new HTTPException(400, { message: 'Enter a full owner/repo name, such as me/my-fork.' })
   }
   return fork
 }
 
-function canWrite(permission: string | null): boolean {
-  return permission === 'ADMIN' || permission === 'MAINTAIN' || permission === 'WRITE'
-}
-
-// Render the saved layout while React hydrates, without sending preferences to the server.
-export const head = defineHead<Props>((_c, { expansionKey }) => ({
-  title: 'Extras',
-  script: [
-    {
-      innerHTML: `(() => {
-      try {
-        const names = JSON.parse(localStorage.getItem(${JSON.stringify(expansionKey)}))
-        if (!Array.isArray(names) || !names.every(name => typeof name === 'string')) return
-        const style = document.createElement('style')
-        style.id = 'extras-before-paint'
-        style.nonce = document.currentScript.nonce
-        const row = '.extras .repo-row[data-fork][data-open]'
-        style.textContent = row + '{--rows:0fr;--angle:0deg;--summary:inline;--wrap:nowrap}' +
-          names.map(name => row + '[data-fork="' + CSS.escape(name) + '"]{--rows:1fr;--angle:90deg;--summary:none;--wrap:normal}').join('')
-        document.head.append(style)
-      } catch {}
-    })()`
-    }
-  ]
-}))
+export const head = defineHead(() => ({ title: 'Extras' }))

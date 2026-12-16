@@ -1,282 +1,199 @@
+import { readFileSync, readdirSync } from 'node:fs'
+
 import { RequestError } from '@octokit/request-error'
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite-plus/test'
 
-import { scanExtrasMergedPrs } from '../src/extras.ts'
+import { searchMergedPrs } from '../src/extras-github.ts'
+import {
+  addExtrasFork,
+  findExtrasFork,
+  getExtrasPr,
+  listExtrasForks,
+  markExtrasHandled,
+  recordMergedPr,
+  setExtrasFeature
+} from '../src/extras-settings.ts'
+import { enqueueExtrasScans, scanExtrasMergedPrs } from '../src/extras.ts'
 
-const { mockFn, state } = vi.hoisted(() => ({
-  mockFn: (implementation: (...args: any[]) => any) =>
-    vi.fn<(...args: any[]) => any>(implementation),
-  state: {
-    token: 'user-token',
-    forks: [] as any[],
-    stored: null as any,
-    pr: null as any,
-    pages: [] as any[],
-    pending: [] as any[],
-    stackIds: [] as string[],
-    stack: null as any,
-    stackPrs: [] as any[],
-    dependency: null as any,
-    sent: [] as any[],
-    handled: [] as any[],
-    deleted: [] as any[],
-    forwarded: [] as any[],
-    deleteError: null as Error | null,
-    forwardError: null as Error | null,
-    comparisons: [] as any[],
-    scans: [] as any[],
-    headsSaved: [] as any[]
+const { sqlite, sendPr, sendScan } = await vi.hoisted(async () => {
+  const { default: Database } = await import('better-sqlite3')
+  return {
+    sqlite: new Database(':memory:'),
+    sendPr: vi.fn<(message: { userId: string; prId: string }) => void>(),
+    sendScan: vi.fn<(message: { userId: string }) => void>()
   }
-}))
+})
 
-vi.mock('void/env', () => ({ env: { GITHUB_BOT_TOKEN: 'bot-token' } }))
+vi.mock('void/db', async () => {
+  const { drizzle } = await import('drizzle-orm/better-sqlite3')
+  return { ...(await import('drizzle-orm')), db: drizzle(sqlite) }
+})
 vi.mock('void/queues', () => ({
-  queues: {
-    'extras-pr': {
-      send: mockFn((message: unknown) => {
-        state.sent.push(message)
-        return Promise.resolve()
-      })
-    },
-    'extras-scan': { send: mockFn(() => Promise.resolve()) }
+  queues: { 'extras-pr': { send: sendPr }, 'extras-scan': { send: sendScan } }
+}))
+vi.mock('../src/account.ts', () => ({ readGithubToken: () => Promise.resolve('token') }))
+vi.mock(import('../src/extras-github.ts'), async original => ({
+  ...(await original()),
+  searchMergedPrs: vi.fn<typeof searchMergedPrs>()
+}))
+
+const enabledAt = new Date('2026-12-13T00:00:00Z')
+const merged = { prId: 'PR_1', headRef: 'feature', mergedAt: enabledAt }
+const match = {
+  id: merged.prId,
+  headRef: 'feature',
+  fork: 'Me/Repo',
+  mergedAt: enabledAt.toISOString()
+}
+const page = { issueCount: 1, prs: [match], hasNextPage: false, endCursor: null }
+
+beforeAll(() => {
+  const dir = new URL('../db/migrations/', import.meta.url)
+  for (const file of readdirSync(dir).toSorted()) {
+    if (file.endsWith('.sql')) {
+      sqlite.exec(readFileSync(new URL(file, dir), 'utf8'))
+    }
   }
-}))
-vi.mock('../src/account.ts', () => ({
-  readGithubToken: mockFn(() => Promise.resolve(state.token))
-}))
-vi.mock('../src/extras-github.ts', () => ({
-  searchMergedPrs: mockFn(() => {
-    const page = state.pages.shift()
-    if (page instanceof Error) {
-      return Promise.reject(page)
-    }
-    return Promise.resolve(page)
-  }),
-  fetchExtrasPr: mockFn(() => {
-    if (state.pr instanceof Error) {
-      return Promise.reject(state.pr)
-    }
-    return Promise.resolve(state.pr)
-  }),
-  compareDefaultBranch: mockFn((...args: unknown[]) => {
-    state.comparisons.push(args)
-    return Promise.resolve({ fastForward: true, forkOid: args[5], upstreamOid: args[6] })
-  }),
-  deleteBranchAtOid: mockFn((...args: unknown[]) => {
-    if (state.deleteError) {
-      return Promise.reject(state.deleteError)
-    }
-    state.deleted.push(args)
-    return Promise.resolve()
-  }),
-  fastForwardBranch: mockFn((...args: unknown[]) => {
-    if (state.forwardError) {
-      return Promise.reject(state.forwardError)
-    }
-    state.forwarded.push(args)
-    return Promise.resolve()
-  }),
-  isRefUpdateRejected: (error: unknown) =>
-    error instanceof RequestError && [409, 422].includes(error.status)
-}))
-vi.mock('../src/extras-settings.ts', () => ({
-  findExtrasFork: mockFn((_userId: string, fork: string) =>
-    Promise.resolve(state.forks.find(row => row.fork === fork))
-  ),
-  findStackIdsForPr: mockFn(() => Promise.resolve(state.stackIds)),
-  getExtrasPr: mockFn(() => Promise.resolve(state.stored)),
-  listEnabledExtrasForks: mockFn(() => Promise.resolve(state.forks)),
-  listExtrasUserIds: mockFn(() => Promise.resolve([])),
-  listPendingExtrasPrs: mockFn(() => Promise.resolve(state.pending)),
-  markExtrasHandled: mockFn((...args: unknown[]) => {
-    state.handled.push(args)
-    return Promise.resolve()
-  }),
-  markExtrasScan: mockFn((...args: unknown[]) => {
-    state.scans.push(args)
-    return Promise.resolve()
-  }),
-  markUnenabledFeaturesHandled: mockFn(() => Promise.resolve()),
-  readRestackDependency: mockFn(() => Promise.resolve(state.dependency)),
-  recordMergedPr: mockFn(() => Promise.resolve(true)),
-  saveMergedHead: mockFn((...args: unknown[]) => {
-    state.headsSaved.push(args)
-    return Promise.resolve()
+  sqlite.exec(`INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt)
+    VALUES ('user', 'User', 'a@example.org', 1, 0, 0), ('other', 'Other', 'b@example.org', 1, 0, 0)`)
+})
+
+beforeEach(async () => {
+  vi.clearAllMocks()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(enabledAt)
+  sqlite.exec('DELETE FROM extras_pr; DELETE FROM extras_fork')
+  await addExtrasFork('user', 'me/repo')
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+afterAll(() => {
+  sqlite.close()
+})
+
+async function configureFork() {
+  const [fork] = await listExtrasForks('user')
+  await setExtrasFeature(fork, 'deleteMergedBranch', true)
+  const [configured] = await listExtrasForks('user')
+  return configured
+}
+
+it('starts disabled, isolates users and forks, and queues one scan per enabled user', async () => {
+  await addExtrasFork('other', 'me/repo')
+  await addExtrasFork('user', 'me/second')
+  await enqueueExtrasScans()
+  expect(sendScan).not.toHaveBeenCalled()
+
+  await configureFork()
+  const [one, two] = await listExtrasForks('user')
+  expect(one.syncEnabledAt).toBeNull()
+  expect(two.deleteEnabledAt).toBeNull()
+  await setExtrasFeature(two, 'syncDefaultBranch', true)
+  await enqueueExtrasScans()
+  expect(sendScan).toHaveBeenCalledExactlyOnceWith({ userId: 'user' })
+  expect(await findExtrasFork('user', 'ME/REPO')).toMatchObject({ deleteEnabledAt: enabledAt })
+  expect(await findExtrasFork('other', 'me/repo')).toMatchObject({ deleteEnabledAt: null })
+})
+
+it('leaves both actions pending until one is disabled and preserves the other', async () => {
+  const fork = await configureFork()
+  await setExtrasFeature(fork, 'syncDefaultBranch', true)
+  vi.mocked(searchMergedPrs).mockResolvedValueOnce(page)
+  await scanExtrasMergedPrs('user')
+  expect(sendPr).toHaveBeenCalledExactlyOnceWith({ userId: 'user', prId: 'PR_1' })
+  expect(await getExtrasPr('user', 'PR_1')).toMatchObject({
+    fork: 'me/repo',
+    headRef: 'feature',
+    branchHandledAt: null,
+    defaultHandledAt: null
   })
-}))
-vi.mock('../src/github.ts', () => ({ fetchPrs: mockFn(() => Promise.resolve(state.stackPrs)) }))
-vi.mock('../src/stack.ts', () => ({ getStack: mockFn(() => Promise.resolve(state.stack)) }))
+  expect(await getExtrasPr('other', 'PR_1')).toBeUndefined()
 
-const MERGED_AT = new Date('2026-12-13T01:00:00Z')
-const ENABLED_AT = new Date('2026-12-13T00:00:00Z')
-const HEAD = 'a'.repeat(40)
-const UPSTREAM = 'b'.repeat(40)
+  await setExtrasFeature(fork, 'deleteMergedBranch', false)
+  expect(await getExtrasPr('user', 'PR_1')).toMatchObject({
+    branchHandledAt: enabledAt,
+    defaultHandledAt: null
+  })
+  expect(await findExtrasFork('user', 'me/repo')).toMatchObject({
+    deleteEnabledAt: null,
+    syncEnabledAt: enabledAt
+  })
+})
 
-function githubError(status: number, message = 'GitHub request failed') {
-  return new RequestError(message, status, {
+it('pages through results, skipping old merges and unconfigured forks', async () => {
+  await configureFork()
+  vi.mocked(searchMergedPrs)
+    .mockResolvedValueOnce({
+      issueCount: 4,
+      prs: [
+        match,
+        { ...match, id: 'OLD', mergedAt: '2025-01-01T00:00:00Z' },
+        { ...match, id: 'OTHER', fork: 'other/repo' }
+      ],
+      hasNextPage: true,
+      endCursor: 'cursor-2'
+    })
+    .mockResolvedValueOnce({ ...page, prs: [{ ...match, id: 'PR_2' }] })
+
+  await scanExtrasMergedPrs('user')
+  expect(sendPr.mock.calls).toEqual([
+    [{ userId: 'user', prId: 'PR_1' }],
+    [{ userId: 'user', prId: 'PR_2' }]
+  ])
+  expect(await findExtrasFork('user', 'me/repo')).toMatchObject({ mergedScanAt: enabledAt })
+  expect(await getExtrasPr('user', 'PR_1')).toMatchObject({
+    branchHandledAt: null,
+    defaultHandledAt: enabledAt
+  })
+})
+
+it('retries pending work outside the search window without reopening completed actions', async () => {
+  const fork = await configureFork()
+  await recordMergedPr(fork, merged)
+  vi.mocked(searchMergedPrs)
+    .mockResolvedValueOnce({ ...page, prs: [] })
+    .mockResolvedValueOnce(page)
+  await scanExtrasMergedPrs('user')
+  expect(sendPr).toHaveBeenCalledOnce()
+
+  await markExtrasHandled('user', 'PR_1', 'deleteMergedBranch')
+  vi.setSystemTime(new Date('2026-12-13T02:00:00Z'))
+  await setExtrasFeature(fork, 'syncDefaultBranch', true)
+  await scanExtrasMergedPrs('user')
+  expect(sendPr).toHaveBeenCalledOnce()
+  expect(await getExtrasPr('user', 'PR_1')).toMatchObject({
+    branchHandledAt: enabledAt,
+    defaultHandledAt: enabledAt
+  })
+})
+
+it('does not advance a capped scan but still dispatches matches', async () => {
+  await configureFork()
+  vi.mocked(searchMergedPrs).mockResolvedValueOnce({ ...page, issueCount: 1001 })
+  await scanExtrasMergedPrs('user')
+  expect(sendPr).toHaveBeenCalledOnce()
+  expect(await findExtrasFork('user', 'me/repo')).toMatchObject({ mergedScanAt: null })
+})
+
+function githubError(status: number) {
+  return new RequestError('GitHub request failed', status, {
     request: { method: 'GET', url: 'https://api.github.com/test', headers: {} }
   })
 }
 
-function fork(overrides: Record<string, unknown> = {}) {
-  return {
-    userId: 'user',
-    fork: 'me/repo',
-    deleteMergedBranch: true,
-    syncDefaultBranch: false,
-    deleteEnabledAt: ENABLED_AT,
-    syncEnabledAt: null,
-    mergedScanAt: null,
-    ...overrides
-  }
-}
-
-function stored(overrides: Record<string, unknown> = {}) {
-  return {
-    userId: 'user',
-    prId: 'PR_1',
-    fork: 'me/repo',
-    headRef: 'feature',
-    headOid: HEAD,
-    mergedAt: MERGED_AT,
-    branchHandledAt: null,
-    defaultHandledAt: null,
-    ...overrides
-  }
-}
-
-function pr(overrides: Record<string, unknown> = {}) {
-  return {
-    id: 'PR_1',
-    state: 'MERGED',
-    mergedAt: MERGED_AT.toISOString(),
-    headRefName: 'feature',
-    baseRefName: 'main',
-    baseRepository: {
-      nameWithOwner: 'upstream/repo',
-      defaultBranch: 'main',
-      defaultOid: UPSTREAM
-    },
-    mergeHeadOid: HEAD,
-    repository: {
-      id: 'REPO',
-      nameWithOwner: 'me/repo',
-      viewerPermission: 'ADMIN',
-      defaultBranch: 'main',
-      defaultOid: HEAD,
-      openBasePrs: 0
-    },
-    head: {
-      oid: HEAD,
-      openHeadPrs: 0,
-      protected: false,
-      rulesComplete: true
-    },
-    ...overrides
-  }
-}
-
-beforeEach(() => {
-  state.token = 'user-token'
-  state.forks = [fork()]
-  state.stored = stored()
-  state.pr = pr()
-  state.pages = []
-  state.pending = []
-  state.stackIds = []
-  state.stack = null
-  state.stackPrs = []
-  state.dependency = null
-  state.sent = []
-  state.handled = []
-  state.deleted = []
-  state.forwarded = []
-  state.deleteError = null
-  state.forwardError = null
-  state.comparisons = []
-  state.scans = []
-  state.headsSaved = []
-  vi.clearAllMocks()
+it('retries rate limits without advancing the scan', async () => {
+  await configureFork()
+  vi.mocked(searchMergedPrs).mockRejectedValueOnce(githubError(429))
+  await expect(scanExtrasMergedPrs('user')).rejects.toMatchObject({ status: 429 })
+  expect(await findExtrasFork('user', 'me/repo')).toMatchObject({ mergedScanAt: null })
 })
 
-describe('merged PR scanning', () => {
-  it('pages through results, filters forks and merge time, and sends new PRs once', async () => {
-    state.pages = [
-      {
-        prs: [
-          { id: 'PR_1', headRef: 'one', fork: 'me/repo', mergedAt: MERGED_AT.toISOString() },
-          { id: 'PR_OLD', headRef: 'old', fork: 'me/repo', mergedAt: '2025-01-01T00:00:00Z' },
-          {
-            id: 'PR_OTHER',
-            headRef: 'other',
-            fork: 'other/repo',
-            mergedAt: MERGED_AT.toISOString()
-          }
-        ],
-        hasNextPage: true,
-        endCursor: 'cursor-2'
-      },
-      {
-        prs: [{ id: 'PR_2', headRef: 'two', fork: 'me/repo', mergedAt: MERGED_AT.toISOString() }],
-        hasNextPage: false,
-        endCursor: null
-      }
-    ]
-
-    state.pending = [stored(), stored({ prId: 'PR_2' })]
-
-    await scanExtrasMergedPrs('user')
-
-    expect(state.sent.map(message => message.prId)).toEqual(['PR_1', 'PR_2'])
-    expect(state.scans).toHaveLength(1)
-  })
-
-  it('does not advance the scan cursor when GitHub caps the search at 1000 results', async () => {
-    state.pages = [
-      {
-        issueCount: 1001,
-        prs: [{ id: 'PR_1', headRef: 'one', fork: 'me/repo', mergedAt: MERGED_AT.toISOString() }],
-        hasNextPage: false,
-        endCursor: null
-      }
-    ]
-    state.pending = [stored()]
-
-    await scanExtrasMergedPrs('user')
-
-    expect(state.scans).toHaveLength(0)
-    expect(state.sent).toEqual([{ userId: 'user', prId: 'PR_1' }])
-  })
-
-  it('does not requeue a record whose only unhandled feature is disabled', async () => {
-    state.pages = [{ prs: [], hasNextPage: false, endCursor: null }]
-    state.pending = [stored({ branchHandledAt: new Date(), defaultHandledAt: null })]
-
-    await scanExtrasMergedPrs('user')
-
-    expect(state.sent).toHaveLength(0)
-  })
-
-  it('requeues an enabled feature that is still waiting for a restack', async () => {
-    state.pages = [{ prs: [], hasNextPage: false, endCursor: null }]
-    state.pending = [stored({ branchHandledAt: null, defaultHandledAt: new Date() })]
-
-    await scanExtrasMergedPrs('user')
-
-    expect(state.sent).toEqual([{ userId: 'user', prId: 'PR_1' }])
-  })
-
-  it('does not advance the scan or ack successfully when GitHub rate limits a page', async () => {
-    state.pages = [githubError(429, 'rate limited')]
-    await expect(scanExtrasMergedPrs('user')).rejects.toMatchObject({ status: 429 })
-    expect(state.scans).toHaveLength(0)
-  })
-
-  it('ends quietly after OAuth revocation and leaves scan state unchanged', async () => {
-    state.pr = null
-    state.pages = [githubError(401, 'bad credentials')]
-    await expect(scanExtrasMergedPrs('user')).resolves.toBeUndefined()
-    expect(state.scans).toHaveLength(0)
-    expect(state.sent).toHaveLength(0)
-  })
+it('stops scanning after OAuth revocation without advancing the scan', async () => {
+  await configureFork()
+  vi.mocked(searchMergedPrs).mockRejectedValueOnce(githubError(401))
+  await scanExtrasMergedPrs('user')
+  expect(sendPr).not.toHaveBeenCalled()
+  expect(await findExtrasFork('user', 'me/repo')).toMatchObject({ mergedScanAt: null })
 })

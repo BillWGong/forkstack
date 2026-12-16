@@ -406,6 +406,10 @@ export function fetchMaintainerEdits(token: string, ids: string[]): Promise<Main
   return requestNodes<MaintainerEdits>(token, MAINTAINER_EDITS_QUERY, ids)
 }
 
+export function canWrite(permission: string | null): boolean {
+  return permission === 'ADMIN' || permission === 'MAINTAIN' || permission === 'WRITE'
+}
+
 // `null` when the repository is gone, or GitHub reports no permission to this token.
 export async function fetchViewerPermission(token: string, repo: string): Promise<string | null> {
   const [owner, name] = repo.split('/')
@@ -525,7 +529,7 @@ async function requestViewerComments(token: string, prIds: string[]) {
   }))
 }
 
-function createClient(token: string) {
+export function createClient(token: string) {
   return graphql.defaults({ headers: { authorization: `token ${token}` } })
 }
 

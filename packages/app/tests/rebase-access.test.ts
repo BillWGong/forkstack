@@ -25,7 +25,8 @@ vi.mock('void/kv', () => ({
 }))
 vi.mock('../src/account.ts', () => ({ getGithubToken: () => Promise.resolve('maintainer grant') }))
 vi.mock('../src/stack.ts', () => ({ getStack: () => Promise.resolve(STACK) }))
-vi.mock('../src/github.ts', () => ({
+vi.mock(import('../src/github.ts'), async original => ({
+  ...(await original()),
   fetchMaintainerEdits: () => Promise.resolve([{ state: 'OPEN', maintainerCanModify: true }]),
   fetchViewerPermission: () => github.permission()
 }))
