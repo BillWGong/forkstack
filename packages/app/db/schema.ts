@@ -44,6 +44,15 @@ export const stackPrTable = sqliteTable(
   table => [index('stack_pr_stackId_idx').on(table.stackId)]
 )
 
+export const rebaseSettingsTable = sqliteTable('rebase_settings', {
+  userId: text('userId')
+    .primaryKey()
+    .references(() => userTable.id, { onDelete: 'cascade' }),
+  allowUnsignedRebases: integer('allowUnsignedRebases', { mode: 'boolean' })
+    .notNull()
+    .default(false)
+})
+
 // One key per user, for signing the commits a web rebase rewrites. GitHub matches the signature to the committer email.
 export const signingKeyTable = sqliteTable('signing_key', {
   userId: text('userId')

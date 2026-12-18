@@ -9,8 +9,8 @@ import { queues } from 'void/queues'
 import { publishStatus } from './restack-live.ts'
 import { RESTACK_TIMEOUT_MS } from './restack-status.ts'
 import type { RestackStatus } from './restack-status.ts'
-import { checkSigningKey, readRebaseOptions, restack } from './restack.ts'
-import type { RestackResult } from './restack.ts'
+import { applySigningSettings, readRebaseOptions, restack } from './restack.ts'
+import type { RebaseRequest, RestackResult } from './restack.ts'
 import { clearStackStatus } from './stack-status.ts'
 import { getStack } from './stack.ts'
 import type { StoredStack } from './stack.ts'
@@ -20,6 +20,11 @@ const STATUS_TTL_MS = 24 * 60 * 60 * 1000
 
 // Merges handled before `stack.restackedMergeId` existed. Only read, so it can go once its keys expire on 2026-12-28.
 const restackedMerges = kv.map<true>('restacked-merge')
+
+export interface RestackJob extends RebaseRequest {
+  stackId: string
+  startedAt: string
+}
 
 export async function readRestackStatus(stackId: string): Promise<RestackStatus | null> {
   const row = await db
@@ -52,38 +57,45 @@ async function claimRestack(stackId: string, mergeId: string | null) {
 }
 
 // Both manual entry points check live refs before claiming a job or writing its status.
-export async function requestRestack(stack: StoredStack, onMain: boolean): Promise<boolean> {
-  if (!(await needsRestack(stack, onMain))) {
+export async function requestRestack(stack: StoredStack, request: RebaseRequest): Promise<boolean> {
+  if (!(await needsRestack(stack, request))) {
     return false
   }
-  await queueRestack(stack.id, onMain)
+  await queueRestack(stack.id, request)
   return true
 }
 
 /** Throws when forkstack can't rebase these PRs. */
 export async function needsRestack(
   stack: { userId: string; prs: { id: string }[] },
-  onMain: boolean
+  { onMain, confirmUnsigned }: RebaseRequest
 ): Promise<boolean> {
-  const options = await checkSigningKey(
+  const options = await applySigningSettings(
     await readRebaseOptions(stack.prs.map(pr => pr.id)),
     stack.userId
   )
   if (options.problem) {
     throw new HTTPException(409, { message: options.problem })
   }
+  if (options.confirmUnsigned !== confirmUnsigned) {
+    throw new HTTPException(409, {
+      message: confirmUnsigned
+        ? 'The stack or its signing settings changed. Reload the page and review the rebase again.'
+        : 'Rebasing would remove verified signatures. Open the rebase page to review and confirm.'
+    })
+  }
   return onMain ? options.onMain : options.layersOnly
 }
 
-export async function queueRestack(stackId: string, onMain: boolean): Promise<void> {
-  if (!(await startRestack(stackId, onMain, null))) {
+export async function queueRestack(stackId: string, request: RebaseRequest): Promise<void> {
+  if (!(await startRestack(stackId, request, null))) {
     throw new HTTPException(409, { message: 'This stack is being rebased already.' })
   }
 }
 
 async function startRestack(
   stackId: string,
-  onMain: boolean,
+  request: RebaseRequest,
   mergeId: string | null
 ): Promise<boolean> {
   const status = await claimRestack(stackId, mergeId)
@@ -92,7 +104,7 @@ async function startRestack(
   }
 
   try {
-    await queues.restack.send({ stackId, onMain, startedAt: status.at })
+    await queues.restack.send({ ...request, stackId, startedAt: status.at })
   } catch (error) {
     await finishRestack(stackId, status.at, { state: 'failed' })
     throw error
@@ -113,14 +125,11 @@ export async function restackIfMerged(stackId: string, prs: PullRequest[]): Prom
   if (await restackedMerges.get(mergeId)) {
     return
   }
-  await startRestack(stackId, true, mergeId)
+  await startRestack(stackId, { onMain: true }, mergeId)
 }
 
-export async function runRestack(
-  stackId: string,
-  onMain: boolean,
-  startedAt: string
-): Promise<void> {
+export async function runRestack(job: RestackJob): Promise<void> {
+  const { stackId, startedAt } = job
   const claim = await readRestackStatus(stackId)
   if (claim?.state !== 'running' || claim.at !== startedAt) {
     return
@@ -131,12 +140,7 @@ export async function runRestack(
     if (!stack) {
       return
     }
-    // Merged PRs stay in the stack, since they mark where the layers above them start.
-    const result = await restack(
-      stack.prs.map(pr => pr.id),
-      onMain,
-      stack.userId
-    )
+    const result = await restack(stack, job)
     await finishRestack(stackId, claim.at, result)
   } catch (error) {
     await finishRestack(stackId, claim.at, { state: 'failed' })

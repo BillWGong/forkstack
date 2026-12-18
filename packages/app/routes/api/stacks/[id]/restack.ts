@@ -17,6 +17,6 @@ export const POST = defineHandler.withValidator({ params: PARAMS, body: BODY })(
   const { userId } = await requireTokenUser(c)
   const stack = await findOwnStack(userId, params.id)
 
-  const queued = await requestRestack(stack, body.onMain)
+  const queued = await requestRestack(stack, body)
   return queued ? c.body(null, 202) : c.json({ state: 'up-to-date' })
 })

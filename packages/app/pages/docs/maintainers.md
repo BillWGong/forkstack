@@ -60,4 +60,6 @@ You can start the same rebase from the stack page, after signing in to forkstack
 
 forkstack then replays the commits and force-pushes the branches with the author's GitHub sign-in, as it does when the author clicks. GitHub shows the pushes as the author's, so your repository's workflow approval rules apply as usual. Your GitHub sign-in is only used to check your access, never to push. Otherwise, ask the author to rebase.
 
-If the stack has verified commits or the base branch requires signed commits, a web rebase stops when the stack author has no signing key. The author can then add a key or run `forkstack rebase`.
+If the stack has verified commits and the author has no signing key in forkstack, you can confirm an unsigned rebase. Rewritten commits lose their signatures. Your confirmation applies only to this rebase. The author can allow unsigned rebases across their stacks without prompting.
+
+If the base branch requires signed commits, the author needs to add a signing key or rebase locally with signing enabled.

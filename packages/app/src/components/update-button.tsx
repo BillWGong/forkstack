@@ -3,6 +3,7 @@ import { useForm } from '@void/react'
 import type { ConfirmableUpdate } from '../stack-update.ts'
 import { ConfirmButton } from './confirm-button.tsx'
 import { describeChanges, hasChanges, StackChanges } from './stack-changes.tsx'
+import { UNSIGNED_REBASE } from './stack.tsx'
 
 const UPDATE_KINDS = {
   update: {
@@ -32,7 +33,7 @@ export function UpdateButton({
   const { action, icon, title, confirmLabel, pendingLabel } = UPDATE_KINDS[update.kind]
   const form = useForm(
     action,
-    { stackId: update.stackId, prIds: update.prIds },
+    { stackId: update.stackId, prIds: update.prIds, confirmUnsigned: update.confirmUnsigned },
     { throwOnError: false }
   )
 
@@ -44,7 +45,7 @@ export function UpdateButton({
       icon={icon}
       label='Update'
       title={title}
-      confirmLabel={confirmLabel}
+      confirmLabel={update.confirmUnsigned ? UNSIGNED_REBASE.label : confirmLabel}
       pendingLabel={pendingLabel}
       // oxlint-disable-next-line react-perf/jsx-no-jsx-as-prop -- the preview goes below the text, and the React Compiler memoizes it.
       preview={<StackChanges layers={update.layers} />}
@@ -62,6 +63,11 @@ function UpdateText({ update }: { update: ConfirmableUpdate }) {
       {(update.kind === 'update' || hasChanges(update.layers)) &&
         `${describeChanges(update.layers)}. A pull request that leaves the stack loses its forkstack comment, but stays on GitHub. `}
       The stack keeps its link and comments.
+      {update.confirmUnsigned && (
+        <strong className='mt-2 block font-medium text-amber-700 dark:text-amber-400'>
+          {UNSIGNED_REBASE.warning}
+        </strong>
+      )}
     </>
   )
 }

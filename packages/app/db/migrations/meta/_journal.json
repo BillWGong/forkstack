@@ -57,6 +57,13 @@
       "when": 1797152524724,
       "tag": "20261213090204_colorful_hannibal_king",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797545605033,
+      "tag": "20261217221325_bitter_johnny_storm",
+      "breakpoints": true
     }
   ]
 }

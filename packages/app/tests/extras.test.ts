@@ -1,7 +1,5 @@
-import { readFileSync, readdirSync } from 'node:fs'
-
 import { RequestError } from '@octokit/request-error'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite-plus/test'
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite-plus/test'
 
 import { searchMergedPrs } from '../src/extras-github.ts'
 import {
@@ -14,20 +12,14 @@ import {
   setExtrasFeature
 } from '../src/extras-settings.ts'
 import { enqueueExtrasScans, scanExtrasMergedPrs } from '../src/extras.ts'
+import { sqlite } from './database.ts'
 
-const { sqlite, sendPr, sendScan } = await vi.hoisted(async () => {
-  const { default: Database } = await import('better-sqlite3')
-  return {
-    sqlite: new Database(':memory:'),
-    sendPr: vi.fn<(message: { userId: string; prId: string }) => void>(),
-    sendScan: vi.fn<(message: { userId: string }) => void>()
-  }
-})
+const { sendPr, sendScan } = vi.hoisted(() => ({
+  sendPr: vi.fn<(message: { userId: string; prId: string }) => void>(),
+  sendScan: vi.fn<(message: { userId: string }) => void>()
+}))
 
-vi.mock('void/db', async () => {
-  const { drizzle } = await import('drizzle-orm/better-sqlite3')
-  return { ...(await import('drizzle-orm')), db: drizzle(sqlite) }
-})
+vi.mock('void/db', () => import('./database.ts'))
 vi.mock('void/queues', () => ({
   queues: { 'extras-pr': { send: sendPr }, 'extras-scan': { send: sendScan } }
 }))
@@ -48,12 +40,6 @@ const match = {
 const page = { issueCount: 1, prs: [match], hasNextPage: false, endCursor: null }
 
 beforeAll(() => {
-  const dir = new URL('../db/migrations/', import.meta.url)
-  for (const file of readdirSync(dir).toSorted()) {
-    if (file.endsWith('.sql')) {
-      sqlite.exec(readFileSync(new URL(file, dir), 'utf8'))
-    }
-  }
   sqlite.exec(`INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt)
     VALUES ('user', 'User', 'a@example.org', 1, 0, 0), ('other', 'Other', 'b@example.org', 1, 0, 0)`)
 })
@@ -68,9 +54,6 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.useRealTimers()
-})
-afterAll(() => {
-  sqlite.close()
 })
 
 async function configureFork() {

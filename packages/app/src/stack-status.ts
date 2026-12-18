@@ -5,8 +5,8 @@ import { kv } from 'void/kv'
 
 import { fetchDiffSize, fetchPrsWithCounts } from './github.ts'
 import type { CountedPr, DiffSize } from './github.ts'
-import { checkSigningKey, readRebaseOptions } from './restack.ts'
-import type { RebaseOptions } from './restack.ts'
+import { applySigningSettings, readRebaseOptions } from './restack.ts'
+import type { CachedRebaseOptions, RebaseOptions } from './restack.ts'
 import { getStack } from './stack.ts'
 import type { StoredStack } from './stack.ts'
 
@@ -17,7 +17,7 @@ const BUTTON_SECONDS = 15 * 60
 const RANGE_SECONDS = 30 * 24 * 60 * 60
 
 const prsByStack = kv.map<{ prs: CountedPr[]; fetchedAt: number }>('stack-snapshots')
-const optionsByStack = kv.map<RebaseOptions>('rebase-options')
+const optionsByStack = kv.map<CachedRebaseOptions>('rebase-options-v2')
 const sizesByRange = kv.map<DiffSize>('diff-sizes')
 
 // Pages and review redirects need fresh status even when no one pushed.
@@ -49,7 +49,7 @@ export async function fetchRebaseOptions(stack: StoredStack): Promise<RebaseOpti
   const options = await readThrough(optionsByStack, stack.id, STATUS_SECONDS, () =>
     readRebaseOptions(stack.prs.map(pr => pr.id))
   )
-  return checkSigningKey(options, stack.userId)
+  return applySigningSettings(options, stack.userId)
 }
 
 export async function fetchOwnDiffSize(stackId: string, prId: string): Promise<DiffSize | null> {

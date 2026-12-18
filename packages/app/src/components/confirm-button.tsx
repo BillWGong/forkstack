@@ -16,6 +16,7 @@ export function ConfirmButton({
   form,
   callbackURL,
   kind = 'danger',
+  openClassName,
   icon,
   label,
   iconOnly = false,
@@ -29,6 +30,7 @@ export function ConfirmButton({
   /** The page to come back to after signing in again. */
   callbackURL: string
   kind?: keyof typeof CONFIRM_KINDS
+  openClassName?: string
   icon: string
   label: string
   iconOnly?: boolean
@@ -47,7 +49,7 @@ export function ConfirmButton({
     <>
       <button
         type='button'
-        className={CONFIRM_KINDS[kind].open}
+        className={openClassName ?? CONFIRM_KINDS[kind].open}
         disabled={form.pending}
         aria-label={iconOnly ? label : undefined}
         title={iconOnly ? label : undefined}
@@ -79,7 +81,7 @@ export function ConfirmButton({
             <p className='text-sm text-neutral-500'>{children}</p>
           </div>
           {preview}
-          <div className='flex justify-end gap-2'>
+          <div className='flex flex-wrap justify-end gap-2'>
             <button
               type='button'
               className='btn-soft'

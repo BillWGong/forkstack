@@ -260,6 +260,12 @@ function Syncing() {
   )
 }
 
+export const UNSIGNED_REBASE = {
+  label: 'Rebase without signing',
+  warning:
+    'Rewritten commits will lose their verified signatures and keep their original authors. This applies only to this rebase.'
+}
+
 export function PendingIcon({ pending, icon }: { pending: boolean; icon: string }) {
   return <span className={pending ? 'i-lucide-loader-circle motion-safe:animate-spin' : icon} />
 }

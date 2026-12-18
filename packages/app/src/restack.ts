@@ -7,9 +7,10 @@ import { readGithubToken } from './account.ts'
 import { createGit } from './git.ts'
 import type { Git, RefUpdate } from './git.ts'
 import { canWrite, fetchRestackState, fetchViewerPermission } from './github.ts'
+import { prepareSigning, previewSigning, signingRequirements } from './rebase-signing.ts'
 import { replayLayer } from './replay.ts'
-import { findSigningKey, loadSigner } from './signing-key.ts'
 import type { Signer } from './signing.ts'
+import type { StoredStack } from './stack.ts'
 
 export type RestackResult =
   | { state: 'done'; updated: number }
@@ -21,6 +22,7 @@ export type RestackResult =
   | { state: 'signed-out' }
   | { state: 'no-access'; repo: string }
   | { state: 'needs-signature' }
+  | { state: 'needs-confirmation' }
   | { state: 'unverified'; reason: string }
 
 // Each replayed commit costs about five GitHub requests, and a Worker invocation can only make so many.
@@ -47,53 +49,58 @@ async function inspectRestack(token: string, prIds: string[]) {
   } as const
 }
 
-export type RebaseOptions = Awaited<ReturnType<typeof readRebaseOptions>>
+export interface RebaseOptions {
+  onMain: boolean
+  layersOnly: boolean
+  problem: string | null
+  confirmUnsigned?: string
+}
+
+export interface RebaseRequest {
+  onMain: boolean
+  confirmUnsigned?: string
+}
+
+export type CachedRebaseOptions = Awaited<ReturnType<typeof readRebaseOptions>>
 
 // Anyone viewing the stack reads the options, so the bot reads GitHub for them.
 export async function readRebaseOptions(prIds: string[]) {
   const plan = await inspectRestack(env.GITHUB_BOT_TOKEN, prIds)
   if (plan.state === 'ready') {
-    return { ...plan.targets, needsSignature: plan.stack.needsSignature, problem: null }
+    return { ...plan.targets, signing: signingRequirements(plan.stack), problem: null }
   }
   const problem =
     plan.state === 'ambiguous'
       ? `The commits belonging to each layer could not be determined${plan.merge ? `, because of merge ${plan.merge.slice(0, 7)}` : ''}. Rebase locally.`
       : 'This stack cannot be rebased automatically. Check the pull requests on GitHub.'
-  return { onMain: false, layersOnly: false, needsSignature: false, problem }
+  return { onMain: false, layersOnly: false, signing: null, problem }
 }
 
-// Kept apart from `readRebaseOptions`, whose result is cached, so a key the author just added counts right away.
-export async function checkSigningKey(
-  options: RebaseOptions,
+export async function applySigningSettings(
+  { signing, ...targets }: CachedRebaseOptions,
   ownerId: string
 ): Promise<RebaseOptions> {
-  if (!options.needsSignature || options.problem || (await findSigningKey(ownerId))) {
-    return options
+  if (!targets.onMain || !signing) {
+    return targets
   }
-  return {
-    ...options,
-    onMain: false,
-    layersOnly: false,
-    problem:
-      'This stack has verified commits, or its base branch requires signed commits, and a web rebase would leave the new commits unsigned. The author can add a signing key in Settings, or rebase locally with forkstack rebase.'
+  const preview = await previewSigning(signing, ownerId)
+  if (preview.problem) {
+    return { onMain: false, layersOnly: false, problem: preview.problem }
   }
+  return { ...targets, ...preview }
 }
 
 // Read GitHub again when the queued job runs; a branch can move after the request.
 // The whole rebase runs with the stack owner's OAuth grant and key, even when a maintainer or a merge started it.
 // GitHub then attributes the pushes to the author, so upstream applies its usual workflow approval policy to them.
-export async function restack(
-  prIds: string[],
-  onMain: boolean,
-  ownerId: string
-): Promise<RestackResult> {
-  const token = await readGithubToken(ownerId)
+export async function restack(stack: StoredStack, request: RebaseRequest): Promise<RestackResult> {
+  const token = await readGithubToken(stack.userId)
   if (!token) {
     return { state: 'signed-out' }
   }
 
   try {
-    return await restackAs(token, prIds, onMain, ownerId)
+    return await restackAs(token, stack, request)
   } catch (error) {
     // GitHub answers 401 once the owner revokes forkstack's grant.
     if (error instanceof RequestError && error.status === 401) {
@@ -105,11 +112,14 @@ export async function restack(
 
 async function restackAs(
   token: string,
-  prIds: string[],
-  onMain: boolean,
-  ownerId: string
+  stack: StoredStack,
+  { onMain, confirmUnsigned }: RebaseRequest
 ): Promise<RestackResult> {
-  const plan = await inspectRestack(token, prIds)
+  // 1. Plan from the current refs, including merged PRs that mark where the open layers start.
+  const plan = await inspectRestack(
+    token,
+    stack.prs.map(pr => pr.id)
+  )
   if (plan.state !== 'ready') {
     return plan
   }
@@ -124,9 +134,9 @@ async function restackAs(
     return { state: 'too-large', commits }
   }
 
-  const signer = await loadSigner(ownerId)
-  if (!signer && state.needsSignature) {
-    return { state: 'needs-signature' }
+  const { signer, problem } = await prepareSigning(state, stack.userId, confirmUnsigned)
+  if (problem) {
+    return { state: problem }
   }
 
   // 2. Replay the commits in the fork, on a scratch branch the merge API can work on

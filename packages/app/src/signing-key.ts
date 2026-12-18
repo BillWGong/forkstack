@@ -1,4 +1,4 @@
-import { signingKeyTable } from '@schema'
+import { rebaseSettingsTable, signingKeyTable } from '@schema'
 import { db, eq } from 'void/db'
 import { env } from 'void/env'
 
@@ -9,6 +9,22 @@ export interface PublicSigningKey {
   name: string
   email: string
   publicKey: string
+}
+
+export async function allowsUnsignedRebases(userId: string): Promise<boolean> {
+  const settings = await db
+    .select()
+    .from(rebaseSettingsTable)
+    .where(eq(rebaseSettingsTable.userId, userId))
+    .get()
+  return settings?.allowUnsignedRebases ?? false
+}
+
+export async function setAllowUnsignedRebases(userId: string, allowUnsignedRebases: boolean) {
+  await db
+    .insert(rebaseSettingsTable)
+    .values({ userId, allowUnsignedRebases })
+    .onConflictDoUpdate({ target: rebaseSettingsTable.userId, set: { allowUnsignedRebases } })
 }
 
 // The private key never leaves the server, so only these fields are read for pages.

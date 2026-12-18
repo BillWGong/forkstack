@@ -53,14 +53,14 @@ export const loader = defineHandler(async c => {
   }
 })
 
+const REBASE = v.object({ onMain: v.boolean(), confirmUnsigned: v.optional(v.string()) })
+
 export const actions = {
-  restack: defineHandler.withValidator({
-    body: v.object({ onMain: v.boolean() })
-  })(async (c, { body }) => {
+  restack: defineHandler.withValidator({ body: REBASE })(async (c, { body }) => {
     const user = requireAuth(c)
     const stack = await findRebasableStack(c, user.id, readStackId(c))
 
-    await requestRestack(stack, body.onMain)
+    await requestRestack(stack, body)
   })
 }
 

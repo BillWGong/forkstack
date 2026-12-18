@@ -7,6 +7,7 @@ import { isRejectedGithubGrant } from './github-sign-in.ts'
 import { fetchRestackState, searchOpenPrs } from './github.ts'
 import type { RestackState } from './github.ts'
 import { requirePushHook } from './push-hook.ts'
+import { previewSigning, signingRequirements } from './rebase-signing.ts'
 import { needsRestack, queueRestack } from './restack-job.ts'
 import { findLinkCandidates, saveMembers } from './stack-link.ts'
 import type { LinkCandidate, StackUpdate } from './stack-link.ts'
@@ -23,6 +24,7 @@ export type CheckedUpdate = ConfirmableUpdate | UnreadableUpdate
 export interface ConfirmableUpdate extends StackUpdate {
   /** `rebase` when a PR got a push and the PRs above it still hold its old commits. */
   kind: 'update' | 'rebase'
+  confirmUnsigned?: string
 }
 
 // No page offers this update, since forkstack can't tell whether the lower PRs left the stack or only need a rebase.
@@ -53,26 +55,36 @@ export async function searchLinkCandidates(
   const stacks = discoverStacks(await searchOpenPrs(token))
   const candidates = await findLinkCandidates(token, await keepAdminStacks(token, stacks), saved)
   const updates = candidates.map(candidate => candidate.update).filter(update => update !== null)
+  const owners = new Map(saved.map(stack => [stack.id, stack.userId]))
   return Promise.all(
-    candidates.map(async ({ prs, update }) => ({
-      prs,
-      update: update && (await checkUpdate(token, update, updates))
-    }))
+    candidates.map(async ({ prs, update }) => {
+      if (!update) {
+        return { prs, update: null }
+      }
+      // Only saved stacks have updates.
+      const ownerId = owners.get(update.stackId)!
+      return { prs, update: await checkUpdate(token, update, updates, ownerId) }
+    })
   )
 }
 
 async function checkUpdate(
   token: string,
   update: StackUpdate,
-  updates: StackUpdate[]
+  updates: StackUpdate[],
+  ownerId: string
 ): Promise<CheckedUpdate> {
   // A split stack has an update per part, and keeping a PR in one part would take it from the other.
   const split = updates.some(other => other !== update && other.stackId === update.stackId)
-  return split ? { ...update, kind: 'update' } : keepLayersBelow(token, update)
+  return split ? { ...update, kind: 'update' } : keepLayersBelow(token, update, ownerId)
 }
 
 // After a push to the bottom PR, the PRs above miss its new commits, so GitHub shows them as a stack without it.
-async function keepLayersBelow(token: string, update: StackUpdate): Promise<CheckedUpdate> {
+async function keepLayersBelow(
+  token: string,
+  update: StackUpdate,
+  ownerId: string
+): Promise<CheckedUpdate> {
   const bottom = update.layers.findIndex(layer => layer.pr.id === update.prIds[0])
   const removed = update.layers
     .slice(0, bottom)
@@ -82,18 +94,26 @@ async function keepLayersBelow(token: string, update: StackUpdate): Promise<Chec
     return { ...update, kind: 'update' }
   }
 
-  const state = await readRestackState(token, [...removed, update.prIds[0]])
+  const state = await readRestackState(token, [...removed, ...update.prIds])
   if (!state) {
     return { ...update, kind: 'unreadable', layers: keepLayers(update.layers, removed) }
   }
 
-  const below = findLayersBelow(state.layers.slice(0, -1), state.layers.at(-1)!)
+  const found = state.layers.slice(removed.length)
+  const below = findLayersBelow(state.layers.slice(0, removed.length), found[0])
   if (below.length === 0) {
     return { ...update, kind: 'update' }
   }
 
   const belowIds = below.map(layer => layer.prId)
-  return { ...update, kind: 'rebase', layers: keepLayers(update.layers, belowIds) }
+  const signing = signingRequirements(state, [...below, ...found])
+  const { confirmUnsigned } = await previewSigning(signing, ownerId)
+  return {
+    ...update,
+    kind: 'rebase',
+    layers: keepLayers(update.layers, belowIds),
+    confirmUnsigned
+  }
 }
 
 // One stack that can't be checked must not break the others on the page.
@@ -118,7 +138,7 @@ function keepLayers(layers: LayerChange[], ids: string[]): LayerChange[] {
 export async function rebaseAndUpdateStack(
   userId: string,
   token: string,
-  confirmed: { stackId: string; prIds: string[] },
+  confirmed: Pick<ConfirmableUpdate, 'stackId' | 'prIds' | 'confirmUnsigned'>,
   origin: string
 ): Promise<boolean> {
   const saved = await listStacks(userId)
@@ -137,11 +157,12 @@ export async function rebaseAndUpdateStack(
 
   // Checked before saving, so a stack forkstack can't rebase stays as it is.
   const members = membersAfter(update)
-  const rebase = await needsRestack({ ...stack, prs: members }, false)
+  const request = { onMain: false, confirmUnsigned: confirmed.confirmUnsigned }
+  const rebase = await needsRestack({ userId, prs: members }, request)
   // Saved before the rebase, which runs later and reads the stack's PRs, so a PR that joins is rebased too.
   await saveMembers(userId, stack, members)
   if (rebase) {
-    await queueRestack(stack.id, false)
+    await queueRestack(stack.id, request)
   }
   return true
 }

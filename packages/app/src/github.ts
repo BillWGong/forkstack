@@ -307,8 +307,8 @@ export interface RestackState {
   merged: number
   /** The stack's layers, bottom to top. */
   layers: LayerState[]
-  /** An open PR has a verified commit, or the base branch requires signed commits, so an unsigned rebase would lose something. */
-  needsSignature: boolean
+  requiresSignatures: boolean
+  verifiedPrIds: Set<string>
 }
 
 export interface DiffSize {
@@ -470,8 +470,8 @@ export async function fetchRestackState(
     mainOid: bottom.baseRef.target.oid,
     merged,
     layers: stack.map(node => toLayerState(node!)),
-    needsSignature:
-      requiresSignatures(bottom.baseRef) || stack.some(node => hasVerifiedCommit(node!))
+    requiresSignatures: requiresSignatures(bottom.baseRef),
+    verifiedPrIds: new Set(nodes.filter(hasVerifiedCommit).map(node => node.id))
   }
 }
 

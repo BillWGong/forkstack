@@ -8,20 +8,26 @@ import { getGithubToken } from '../../../src/account.ts'
 import { fetchCommitEmails } from '../../../src/commit-emails.ts'
 import { withGithubSignIn } from '../../../src/github-sign-in.ts'
 import {
+  allowsUnsignedRebases,
   createSigningKey,
   deleteSigningKey,
   findSigningKey,
-  isSigningConfigured
+  isSigningConfigured,
+  setAllowUnsignedRebases
 } from '../../../src/signing-key.ts'
 
 export type Props = InferProps<typeof loader>
 
 export const loader = defineHandler(async c => {
   const user = requireAuth(c, { throwRedirect: '/login' })
-  const signingKey = (await findSigningKey(user.id)) ?? null
+  const [signingKey, allowUnsignedRebases] = await Promise.all([
+    findSigningKey(user.id),
+    allowsUnsignedRebases(user.id)
+  ])
   const configured = isSigningConfigured()
   return {
-    signingKey,
+    signingKey: signingKey ?? null,
+    allowUnsignedRebases,
     configured,
     // Only needed to pick the email of a new key.
     emails: signingKey || !configured ? [] : await readCommitEmails(c, user.id)
@@ -29,6 +35,12 @@ export const loader = defineHandler(async c => {
 })
 
 export const actions = {
+  unsigned: defineHandler.withValidator({
+    body: v.object({ allowUnsignedRebases: v.boolean() })
+  })(async (c, { body }) => {
+    await setAllowUnsignedRebases(requireAuth(c).id, body.allowUnsignedRebases)
+  }),
+
   create: defineHandler.withValidator({
     body: v.object({ email: v.string() })
   })(async (c, { body }) => {

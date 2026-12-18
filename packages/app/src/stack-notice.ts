@@ -25,17 +25,18 @@ export function describeStack(
     return { kind: 'current', label: 'Up to date' }
   }
 
+  const idle: StackNotice = { kind: 'idle', label: 'Rebase the stack' }
   const number = (prId: string) => prs.find(pr => pr.id === prId)?.number
 
   switch (status?.state) {
     case undefined:
     case 'done': {
-      return { kind: 'idle', label: 'Rebase the stack' }
+      return idle
     }
     case 'running': {
       return Date.parse(status.at) + RESTACK_TIMEOUT_MS > Date.now()
         ? { kind: 'running', label: 'Rebasing the stack…' }
-        : { kind: 'idle', label: 'Rebase the stack' }
+        : idle
     }
     case 'conflict': {
       return problem(`#${number(status.prId)} conflicts`)
@@ -49,8 +50,9 @@ export function describeStack(
     case 'no-access': {
       return problem('Author lost push access')
     }
-    case 'needs-signature': {
-      return problem('Needs a signing key')
+    case 'needs-signature':
+    case 'needs-confirmation': {
+      return options.confirmUnsigned ? problem('Review unsigned rebase') : idle
     }
     case 'unverified': {
       return problem('Signature not verified')

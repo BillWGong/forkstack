@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { ErrorBoundary, useErrorBoundary } from 'react-error-boundary'
 import { connectLiveStream } from 'void/live/client'
 
+import { ConfirmButton } from '../../../../src/components/confirm-button.tsx'
 import { renderFormSignInError, SignInAgain } from '../../../../src/components/github-sign-in.tsx'
 import { ReauthorizeButton } from '../../../../src/components/reauthorize.tsx'
 import {
@@ -13,7 +14,8 @@ import {
   PrList,
   PrListSkeleton,
   PrRow,
-  StackRepo
+  StackRepo,
+  UNSIGNED_REBASE
 } from '../../../../src/components/stack.tsx'
 import { needsGithubSignIn } from '../../../../src/github-sign-in.ts'
 import { RESTACK_TIMEOUT_MS } from '../../../../src/restack-status.ts'
@@ -104,10 +106,11 @@ function RebaseView({
         </div>
       </article>
 
-      <div className='flex flex-wrap gap-3'>
+      <div key={options?.confirmUnsigned} className='flex flex-wrap gap-3'>
         <RestackButton
           stackId={stackId}
           onMain
+          confirmUnsigned={options?.confirmUnsigned}
           disabled={running || !options?.onMain}
           icon='i-lucide-git-pull-request-arrow'
           label={`Rebase onto ${prs?.[0]?.baseRef ?? 'base'}`}
@@ -116,6 +119,7 @@ function RebaseView({
         <RestackButton
           stackId={stackId}
           onMain={false}
+          confirmUnsigned={options?.confirmUnsigned}
           disabled={running || !options?.layersOnly}
           icon='i-lucide-layers'
           label={
@@ -180,6 +184,7 @@ function RebaseHeader({ stackId }: Pick<Props, 'stackId'>) {
 function RestackButton({
   stackId,
   onMain,
+  confirmUnsigned,
   disabled,
   icon,
   label,
@@ -187,6 +192,7 @@ function RestackButton({
 }: {
   stackId: string
   onMain: boolean
+  confirmUnsigned?: string
   disabled: boolean
   icon: string
   label: string
@@ -194,9 +200,27 @@ function RestackButton({
 }) {
   const form = useForm(
     '/stacks/[id]/restack?restack',
-    { onMain },
+    { onMain, confirmUnsigned },
     { params: { id: stackId }, throwOnError: false }
   )
+  const className = solid ? 'btn-solid' : 'btn-outline'
+
+  if (confirmUnsigned && !disabled) {
+    return (
+      <ConfirmButton
+        form={form}
+        callbackURL={`/stacks/${stackId}/restack`}
+        openClassName={className}
+        icon={icon}
+        label={label}
+        title={`${UNSIGNED_REBASE.label}?`}
+        confirmLabel={UNSIGNED_REBASE.label}
+        pendingLabel='Starting rebase'
+      >
+        The stack author has no signing key in forkstack. {UNSIGNED_REBASE.warning}
+      </ConfirmButton>
+    )
+  }
 
   return (
     <Form
@@ -204,11 +228,7 @@ function RestackButton({
       className='form-alert flex flex-col gap-2'
       renderError={renderFormSignInError(`/stacks/${stackId}/restack`)}
     >
-      <button
-        type='submit'
-        className={solid ? 'btn-solid' : 'btn-outline'}
-        disabled={disabled || form.pending}
-      >
+      <button type='submit' className={className} disabled={disabled || form.pending}>
         <PendingIcon pending={form.pending} icon={icon} />
         {label}
       </button>
@@ -400,20 +420,16 @@ function StatusNotice({
         </Notice>
       )
     }
-    case 'needs-signature': {
+    case 'needs-signature':
+    case 'needs-confirmation': {
       return (
-        <Notice tone='warning' icon='i-lucide-key-round'>
-          This stack has verified commits, or its base branch requires signed commits, so forkstack
-          didn&apos;t rewrite them unsigned. No branch was changed.{' '}
-          {isAuthor ? (
-            <>
-              <Link href='/settings/signing' className='underline'>
-                Add a signing key
-              </Link>
-              , or rebase locally with <code className='font-mono'>forkstack rebase</code>.
-            </>
-          ) : (
-            'Ask the author to add a signing key or to rebase locally.'
+        <Notice tone='warning' icon='i-lucide-shield-alert'>
+          The last rebase stopped to protect commit signatures. No branches changed. You can retry
+          below.{' '}
+          {isAuthor && (
+            <Link href='/settings/signing' className='underline'>
+              Review signing settings
+            </Link>
           )}
         </Notice>
       )

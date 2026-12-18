@@ -6,7 +6,12 @@ import { renderFormSignInError } from '../../../src/components/github-sign-in.ts
 import type { PublicSigningKey } from '../../../src/signing-key.ts'
 import type { Props } from './signing.server.ts'
 
-export default function SigningSettingsPage({ signingKey, configured, emails }: Props) {
+export default function SigningSettingsPage({
+  signingKey,
+  configured,
+  emails,
+  allowUnsignedRebases
+}: Props) {
   return (
     <div className='flex flex-col gap-6'>
       <Section
@@ -21,7 +26,51 @@ export default function SigningSettingsPage({ signingKey, configured, emails }: 
         {configured &&
           (signingKey ? <KeyDetails signingKey={signingKey} /> : <CreateKey emails={emails} />)}
       </Section>
+      <Section title='Signature protection'>
+        <UnsignedRebases key={String(allowUnsignedRebases)} enabled={allowUnsignedRebases} />
+      </Section>
     </div>
+  )
+}
+
+function UnsignedRebases({ enabled }: { enabled: boolean }) {
+  const form = useForm(
+    '/settings/signing?unsigned',
+    { allowUnsignedRebases: enabled },
+    { throwOnError: false }
+  )
+
+  return (
+    <Form
+      form={form}
+      className='form-alert flex flex-col items-start gap-4'
+      renderError={renderFormSignInError('/settings/signing')}
+    >
+      <label className='flex cursor-pointer items-start gap-2 text-sm'>
+        <input
+          type='checkbox'
+          className='mt-1 accent-neutral-900 dark:accent-white'
+          checked={form.data.allowUnsignedRebases}
+          disabled={form.pending}
+          onChange={event => form.setData('allowUnsignedRebases', event.target.checked)}
+        />
+        <span className='flex flex-col gap-1'>
+          <span className='font-medium'>Allow unsigned rebases</span>
+          <span className='text-neutral-500'>
+            If you have no signing key, let forkstack remove signatures from rewritten commits
+            without asking. Applies to manual and automatic rebases across all your stacks. Branches
+            that require signatures stay protected.
+          </span>
+        </span>
+      </label>
+      <button
+        type='submit'
+        className='btn-outline'
+        disabled={form.pending || form.data.allowUnsignedRebases === enabled}
+      >
+        {form.pending ? 'Saving…' : 'Save changes'}
+      </button>
+    </Form>
   )
 }
 
