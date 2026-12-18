@@ -4,7 +4,7 @@ import c from 'picocolors'
 import { COMMAND } from '../command.ts'
 import { execInteractive } from '../exec.ts'
 import { assertClean, currentBranch, git, isAncestor, readForkHead } from '../git.ts'
-import { findPrState } from '../github.ts'
+import { findLatestPr } from '../github.ts'
 import { findLocalStack } from '../local-stack.ts'
 import type { LocalBranch } from '../local-stack.ts'
 import { isGitRebasing, readRebaseState } from '../rebase-state.ts'
@@ -28,10 +28,10 @@ export const sync = define({
     const branch = await currentBranch()
     await assertClean()
     const stack = await findLocalStack(trunk.oid, branch, remotes.forkRemote)
-    const states = await Promise.all(stack.map(layer => findPrState(remotes, layer.name)))
-    const open = stack.filter((_, i) => states[i] !== 'MERGED')
-    const merged = stack.filter((_, i) => states[i] === 'MERGED')
-    await git('fetch', '--quiet', remotes.forkRemote)
+    const prs = await Promise.all(stack.map(layer => findLatestPr(remotes, layer.name)))
+    const open = stack.filter((_, i) => prs[i]?.state !== 'MERGED')
+    // A deleted fork branch must not leave a stale remote-tracking ref as proof of a push.
+    await git('fetch', '--quiet', '--prune', remotes.forkRemote)
 
     // 2. Bring each open branch up to the fork's copy, keeping the commits made here
     for (const layer of open) {
@@ -54,8 +54,11 @@ export const sync = define({
     }
 
     // 4. Delete the merged branches
-    for (const layer of merged) {
-      await deleteMerged(layer, remotes.forkRemote)
+    for (const [index, layer] of stack.entries()) {
+      const pr = prs[index]
+      if (pr?.state === 'MERGED') {
+        await deleteMerged(layer, remotes.forkRemote, pr.headRefOid)
+      }
     }
   }
 })
@@ -94,9 +97,9 @@ async function pull(ref: string, forkRemote: string): Promise<boolean> {
   return true
 }
 
-// A squash merge leaves the branch's commits out of the trunk, so only the fork's copy proves nothing local is lost.
-async function deleteMerged(layer: LocalBranch, forkRemote: string) {
-  const pushed = await readForkHead(forkRemote, layer.name)
+// A squash merge omits the original commits from trunk. If the fork branch is gone, check the same PR we found above.
+async function deleteMerged(layer: LocalBranch, forkRemote: string, mergeHead: string) {
+  const pushed = (await readForkHead(forkRemote, layer.name)) ?? mergeHead
   if (!pushed || !(await isAncestor(layer.headOid, pushed))) {
     console.warn(
       c.yellow(

@@ -89,7 +89,7 @@ export async function markExtrasScan(userId: string, fork: string, at: Date) {
 
 export async function recordMergedPr(
   fork: ExtrasFork,
-  pr: Pick<ExtrasPr, 'prId' | 'headRef' | 'mergedAt'>
+  pr: Pick<ExtrasPr, 'prId' | 'headRef' | 'mergedAt' | 'headOid'>
 ) {
   const actions = pendingActions(fork, pr)
   if (!actions.deleteMergedBranch && !actions.syncDefaultBranch) {
@@ -110,11 +110,19 @@ export async function recordMergedPr(
 }
 
 export async function getExtrasPr(userId: string, prId: string) {
-  return db
-    .select()
+  const row = await db
+    .select({ pr: extrasPrTable, fork: extrasForkTable })
     .from(extrasPrTable)
+    .innerJoin(
+      extrasForkTable,
+      and(
+        eq(extrasForkTable.userId, extrasPrTable.userId),
+        eq(extrasForkTable.fork, extrasPrTable.fork)
+      )
+    )
     .where(and(eq(extrasPrTable.userId, userId), eq(extrasPrTable.prId, prId)))
     .get()
+  return row && { ...row.pr, actions: pendingActions(row.fork, row.pr) }
 }
 
 export function listPendingExtrasPrs(userId: string): Promise<ExtrasPr[]> {

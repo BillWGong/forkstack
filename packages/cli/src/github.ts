@@ -44,6 +44,7 @@ const LATEST_PR_STATE_QUERY = /* GraphQL */ `
     repository(owner: $owner, name: $name) {
       pullRequests(headRefName: $ref, first: 100, orderBy: { field: CREATED_AT, direction: DESC }) {
         nodes {
+          headRefOid
           state
           headRepository {
             nameWithOwner
@@ -63,7 +64,11 @@ interface HeadPrsResult {
 interface LatestPrStateResult {
   repository: {
     pullRequests: {
-      nodes: { state: PullRequest['state']; headRepository: { nameWithOwner: string } | null }[]
+      nodes: {
+        headRefOid: string
+        state: PullRequest['state']
+        headRepository: { nameWithOwner: string } | null
+      }[]
     }
   }
 }
@@ -95,16 +100,14 @@ export function findPrRef(repo: string, number: number): Promise<PrRef> {
   return viewPr([String(number), '--repo', repo])
 }
 
-// A branch without a PR yet counts as open, since it still needs rebasing.
-export async function findPrState(remotes: Remotes, branch: string): Promise<PullRequest['state']> {
+export async function findLatestPr(remotes: Remotes, branch: string) {
   const [owner, name] = remotes.upstream.split('/')
   const result = await graphql<LatestPrStateResult>(LATEST_PR_STATE_QUERY, {
     owner,
     name,
     ref: branch
   })
-  const pr = result.repository.pullRequests.nodes.find(pr => isFrom(pr.headRepository, remotes))
-  return pr?.state ?? 'OPEN'
+  return result.repository.pullRequests.nodes.find(pr => isFrom(pr.headRepository, remotes))
 }
 
 // A fork branch can't be the base of an upstream PR, so every PR in a stack merges into the trunk.

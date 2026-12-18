@@ -416,3 +416,53 @@ it.skipIf(windows).each([false, true])(
     expect(git('branch', '--show-current')).toBe('child')
   }
 )
+
+it.each(['merged', 'local commit', 'unproven', 'remote still exists'])(
+  'sync protects local work after a squash merge (%s)',
+  scenario => {
+    const { dir, git, pushed } = createForkClone()
+    createStack(git, ['feature'])
+    const head = git('rev-parse', 'feature')
+    git('push', '--quiet', 'origin', 'feature')
+    git('checkout', '--quiet', 'main')
+    git('commit', '--allow-empty', '--message', 'squash merge')
+    git('push', '--quiet', 'origin', 'main')
+    git('checkout', '--quiet', 'feature')
+    if (scenario === 'local commit' || scenario === 'remote still exists') {
+      git('commit', '--allow-empty', '--message', 'local work')
+    }
+    const local = git('rev-parse', 'feature')
+    if (scenario !== 'remote still exists') {
+      pushed('update-ref', '-d', 'refs/heads/feature')
+    }
+    expect(git('rev-parse', 'origin/feature')).toBe(head)
+
+    const prs = [
+      { headRefOid: local, state: 'MERGED', headRepository: { nameWithOwner: 'other/repo' } },
+      {
+        headRefOid: scenario === 'unproven' ? null : head,
+        state: 'MERGED',
+        headRepository: { nameWithOwner: 'me/repo' }
+      },
+      { headRefOid: local, state: 'MERGED', headRepository: { nameWithOwner: 'me/repo' } }
+    ]
+    // oxlint-disable-next-line node/no-sync -- use the same gh stub as the rebase tests
+    writeFileSync(
+      join(dir, 'api'),
+      `
+      const { query, variables } = JSON.parse(require('node:fs').readFileSync(0, 'utf8'))
+      if (variables.ref === 'feature' && query.includes('headRefOid')) {
+        console.log(JSON.stringify({ data: { repository: { pullRequests: { nodes: ${JSON.stringify(prs)} } } } }))
+      } else {
+        process.exit(1)
+      }
+    `
+    )
+
+    const { status } = run(['sync'], { cwd: dir, env: { GH_PATH: process.execPath } })
+    expect(status).toBe(0)
+    expect(git('rev-parse', '--verify', '--quiet', 'refs/heads/feature')).toBe(
+      scenario === 'merged' ? '' : local
+    )
+  }
+)

@@ -17,8 +17,6 @@ export const stackTable = sqliteTable(
     restackStatus: text('restackStatus', { mode: 'json' }).$type<RestackStatus>(),
     // The highest merged PR that already started a rebase by itself, so each merge does it only once.
     restackedMergeId: text('restackedMergeId'),
-    // Open layer heads produced by the last successful restack.
-    restackHeads: text('restackHeads', { mode: 'json' }).$type<Record<string, string>>(),
     // Set once every PR has merged. The public stack stays in History until its owner deletes it.
     archivedAt: integer('archivedAt', { mode: 'timestamp_ms' }),
     createdAt: integer('createdAt', { mode: 'timestamp_ms' })
@@ -118,7 +116,7 @@ export const extrasForkTable = sqliteTable(
   table => [primaryKey({ columns: [table.userId, table.fork] })]
 )
 
-// One row per merged PR and user. A skipped action is complete for this PR; a waiting restack remains pending and is checked again next hour.
+// One row per merged PR and user. A skipped action is complete for this PR; one that has not run yet stays pending for the next scan.
 export const extrasPrTable = sqliteTable(
   'extras_pr',
   {
@@ -128,10 +126,10 @@ export const extrasPrTable = sqliteTable(
     prId: text('prId').notNull(),
     fork: text('fork').notNull(),
     headRef: text('headRef').notNull(),
-    // Null only when GitHub's timeline cannot prove the head at merge time; branch cleanup then stays disabled for this PR.
+    // The PR head at discovery. Older scans only recorded the branch name.
     headOid: text('headOid'),
     mergedAt: integer('mergedAt', { mode: 'timestamp_ms' }).notNull(),
-    // Set after deletion, an idempotent already-gone result, or a permanent safety skip. Null means a later scan may retry, including a waiting restack.
+    // Set after deletion, an idempotent already-gone result, or a permanent safety skip. Null means a later scan may retry.
     branchHandledAt: integer('branchHandledAt', { mode: 'timestamp_ms' }),
     defaultHandledAt: integer('defaultHandledAt', { mode: 'timestamp_ms' }),
     createdAt: integer('createdAt', { mode: 'timestamp_ms' })

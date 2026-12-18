@@ -1,4 +1,6 @@
-import type { ExtrasFork } from './extras-settings.ts'
+import type { ExtrasPrSnapshot } from './extras-github.ts'
+import type { ExtrasFork, ExtrasPr } from './extras-settings.ts'
+import type { RefUpdate } from './git.ts'
 
 export function pendingActions(
   fork: ExtrasFork,
@@ -10,4 +12,29 @@ export function pendingActions(
     syncDefaultBranch:
       !pr.defaultHandledAt && fork.syncEnabledAt !== null && pr.mergedAt >= fork.syncEnabledAt
   }
+}
+
+export function mergedBranchDeletion(
+  pr: ExtrasPrSnapshot,
+  { headRef, headOid }: ExtrasPr
+): RefUpdate | null {
+  const repo = pr.headRepository
+  const ref = pr.headRef
+  // The PR records its own head even when the live branch has moved or disappeared.
+  const expected = headOid ?? pr.headRefOid
+  if (!expected || pr.headRefOid !== expected || ref?.target?.oid !== expected) {
+    return null
+  }
+  if (
+    !repo?.defaultBranchRef ||
+    ref.name !== headRef ||
+    headRef === repo.defaultBranchRef.name ||
+    ref.branchProtectionRule ||
+    ref.rules?.totalCount !== 0 ||
+    ref.associatedPullRequests.totalCount !== 0 ||
+    repo.pullRequests.totalCount !== 0
+  ) {
+    return null
+  }
+  return { ref: headRef, beforeOid: expected, afterOid: '0'.repeat(40) }
 }

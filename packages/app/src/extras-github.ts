@@ -1,3 +1,4 @@
+import { GraphqlResponseError } from '@octokit/graphql'
 import { RequestError } from '@octokit/request-error'
 
 import { createClient } from './github.ts'
@@ -13,6 +14,7 @@ const SEARCH_MERGED_QUERY = /* GraphQL */ `
       nodes {
         ... on PullRequest {
           id
+          headRefOid
           mergedAt
           headRefName
           headRepository {
@@ -30,6 +32,43 @@ const FORK_QUERY = /* GraphQL */ `
       nameWithOwner
       isFork
       viewerPermission
+    }
+  }
+`
+
+const PR_QUERY = /* GraphQL */ `
+  query ($id: ID!, $ref: String!) {
+    node(id: $id) {
+      ... on PullRequest {
+        merged
+        headRefOid
+        headRepository {
+          id
+          nameWithOwner
+          viewerPermission
+          defaultBranchRef {
+            name
+          }
+          pullRequests(baseRefName: $ref, states: OPEN, first: 1) {
+            totalCount
+          }
+        }
+        headRef {
+          name
+          target {
+            oid
+          }
+          associatedPullRequests(first: 1, states: OPEN) {
+            totalCount
+          }
+          branchProtectionRule {
+            id
+          }
+          rules(first: 1) {
+            totalCount
+          }
+        }
+      }
     }
   }
 `
@@ -59,6 +98,7 @@ const VIEWER_FORKS_QUERY = /* GraphQL */ `
 
 interface MergedSearchPr {
   id: string
+  headOid: string
   mergedAt: string
   headRef: string
   fork: string
@@ -67,6 +107,25 @@ interface MergedSearchPr {
 interface ViewerFork {
   nameWithOwner: string
   viewerPermission: string | null
+}
+
+export interface ExtrasPrSnapshot {
+  merged: boolean
+  headRefOid: string
+  headRepository: {
+    id: string
+    nameWithOwner: string
+    viewerPermission: string | null
+    defaultBranchRef: { name: string } | null
+    pullRequests: { totalCount: number }
+  } | null
+  headRef: {
+    name: string
+    target: { oid: string } | null
+    associatedPullRequests: { totalCount: number }
+    branchProtectionRule: { id: string } | null
+    rules: { totalCount: number } | null
+  } | null
 }
 
 interface ViewerForksResult {
@@ -84,6 +143,7 @@ interface SearchResult {
     pageInfo: { hasNextPage: boolean; endCursor: string | null }
     nodes: {
       id: string
+      headRefOid: string
       mergedAt: string | null
       headRefName: string
       headRepository: { nameWithOwner: string } | null
@@ -110,6 +170,7 @@ export async function searchMergedPrs(
         ? [
             {
               id: pr.id,
+              headOid: pr.headRefOid,
               mergedAt: pr.mergedAt,
               headRef: pr.headRefName,
               fork: pr.headRepository.nameWithOwner
@@ -144,6 +205,35 @@ export async function fetchViewerForks(token: string): Promise<ViewerFork[]> {
       : null
   } while (after)
   return forks
+}
+
+export async function fetchExtrasPr(
+  token: string,
+  prId: string,
+  headRef: string
+): Promise<ExtrasPrSnapshot | null> {
+  const { node } = await createClient(token)<{ node: ExtrasPrSnapshot | null }>(PR_QUERY, {
+    id: prId,
+    ref: headRef
+  })
+  return node
+}
+
+// GitHub uses 422 for a failed beforeOid precondition, a non-fast-forward update, or a protected ref.
+export function isRefUpdateRejected(error: unknown): boolean {
+  if (error instanceof RequestError) {
+    return error.status === 409 || error.status === 422
+  }
+  // GraphQL answers a rejected updateRefs mutation with errors in an HTTP 200 response.
+  if (error instanceof GraphqlResponseError) {
+    return (
+      error.errors?.some(
+        item =>
+          item.type === 'UNPROCESSABLE' || /beforeOid|protected|fast[- ]forward/i.test(item.message)
+      ) ?? false
+    )
+  }
+  return false
 }
 
 // A revoked grant or an inaccessible repository cannot recover by retrying this message.

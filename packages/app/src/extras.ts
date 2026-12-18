@@ -1,18 +1,27 @@
+import { RequestError } from '@octokit/request-error'
 import { queues } from 'void/queues'
 
 import { readGithubToken } from './account.ts'
-import { isUnavailableGrant, searchMergedPrs } from './extras-github.ts'
-import { pendingActions } from './extras-policy.ts'
+import type { ExtrasPrSnapshot } from './extras-github.ts'
 import {
-  findExtrasFork,
+  fetchExtrasPr,
+  isRefUpdateRejected,
+  isUnavailableGrant,
+  searchMergedPrs
+} from './extras-github.ts'
+import { mergedBranchDeletion, pendingActions } from './extras-policy.ts'
+import {
   getExtrasPr,
   listEnabledExtrasForks,
   listExtrasUserIds,
   listPendingExtrasPrs,
   markExtrasScan,
+  markExtrasHandled,
   recordMergedPr
 } from './extras-settings.ts'
 import type { ExtrasFork } from './extras-settings.ts'
+import { updateRefs } from './git.ts'
+import { canWrite } from './github.ts'
 
 const SCAN_OVERLAP_MS = 24 * 60 * 60 * 1000
 
@@ -68,6 +77,7 @@ export async function scanExtrasMergedPrs(userId: string): Promise<void> {
       if (fork) {
         await recordMergedPr(fork, {
           prId: pr.id,
+          headOid: pr.headOid,
           headRef: pr.headRef,
           mergedAt: new Date(pr.mergedAt)
         })
@@ -76,7 +86,7 @@ export async function scanExtrasMergedPrs(userId: string): Promise<void> {
     after = page.hasNextPage ? page.endCursor : null
   } while (after)
 
-  // Include PRs still waiting for a restack, even when they no longer appear in search.
+  // Include PRs still pending from an earlier scan, even when they no longer appear in search.
   for (const pending of await listPendingExtrasPrs(userId)) {
     const fork = byName.get(pending.fork.toLowerCase())
     if (!fork) {
@@ -100,9 +110,52 @@ export async function scanExtrasMergedPrs(userId: string): Promise<void> {
 
 export async function processExtrasPr(userId: string, prId: string): Promise<void> {
   const stored = await getExtrasPr(userId, prId)
-  if (!stored) {
+  if (!stored?.actions.deleteMergedBranch) {
     return
   }
-  // Deleting the merged branch and syncing the default branch are added in the following changes.
-  await findExtrasFork(userId, stored.fork)
+
+  const token = await readGithubToken(userId)
+  if (!token) {
+    return
+  }
+
+  let pr: ExtrasPrSnapshot | null
+  try {
+    pr = await fetchExtrasPr(token, prId, stored.headRef)
+  } catch (error) {
+    if (isUnavailableGrant(error)) {
+      return
+    }
+    throw error
+  }
+  if (!pr) {
+    return
+  }
+
+  const repo = pr.headRepository
+  if (!pr.merged || !repo || repo.nameWithOwner.toLowerCase() !== stored.fork.toLowerCase()) {
+    await markExtrasHandled(userId, prId, 'deleteMergedBranch')
+    return
+  }
+  if (!canWrite(repo.viewerPermission)) {
+    return
+  }
+
+  const update = mergedBranchDeletion(pr, stored)
+  if (update) {
+    // The user may have disabled cleanup while the GitHub checks ran.
+    const current = await getExtrasPr(userId, prId)
+    if (!current?.actions.deleteMergedBranch) {
+      return
+    }
+    try {
+      await updateRefs(token, repo.id, [update])
+    } catch (error) {
+      const alreadyGone = error instanceof RequestError && error.status === 404
+      if (!alreadyGone && !isRefUpdateRejected(error)) {
+        throw error
+      }
+    }
+  }
+  await markExtrasHandled(userId, prId, 'deleteMergedBranch')
 }

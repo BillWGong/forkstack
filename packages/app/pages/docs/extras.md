@@ -19,9 +19,8 @@ This removes the PR's source branch from your fork only when it is safe:
 - The branch still points to the head commit at merge time.
 - It is not the default branch or a protected branch.
 - No other open PR uses it as a head or base branch.
-- For a stacked PR, every dependent restack above it has completed successfully and those layers have not moved since.
 
-A failed or incomplete restack keeps the branch so it can be used for recovery. New commits on the branch also keep it. If the branch was already deleted, forkstack treats that as done and `forkstack sync` can use the merged PR's head SHA when checking your local branch.
+A merged branch is removed without waiting for restacks above it: forkstack can still find a merged PR and restack the layers above it after its branch is gone. New commits on the branch keep it. If the branch was already deleted, forkstack treats that as done and `forkstack sync` can use the merged PR's head SHA when checking your local branch.
 
 ## Sync the default branch with upstream
 

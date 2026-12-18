@@ -1,5 +1,5 @@
 import { RequestError } from '@octokit/request-error'
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite-plus/test'
+import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 
 import { searchMergedPrs } from '../src/extras-github.ts'
 import {
@@ -12,14 +12,13 @@ import {
   setExtrasFeature
 } from '../src/extras-settings.ts'
 import { enqueueExtrasScans, scanExtrasMergedPrs } from '../src/extras.ts'
-import { sqlite } from './database.ts'
 
 const { sendPr, sendScan } = vi.hoisted(() => ({
   sendPr: vi.fn<(message: { userId: string; prId: string }) => void>(),
   sendScan: vi.fn<(message: { userId: string }) => void>()
 }))
 
-vi.mock('void/db', () => import('./database.ts'))
+vi.mock('void/db', () => import('./extras-db.ts'))
 vi.mock('void/queues', () => ({
   queues: { 'extras-pr': { send: sendPr }, 'extras-scan': { send: sendScan } }
 }))
@@ -30,25 +29,20 @@ vi.mock(import('../src/extras-github.ts'), async original => ({
 }))
 
 const enabledAt = new Date('2026-12-13T00:00:00Z')
-const merged = { prId: 'PR_1', headRef: 'feature', mergedAt: enabledAt }
+const merged = { prId: 'PR_1', headOid: 'tip', headRef: 'feature', mergedAt: enabledAt }
 const match = {
   id: merged.prId,
+  headOid: 'tip',
   headRef: 'feature',
   fork: 'Me/Repo',
   mergedAt: enabledAt.toISOString()
 }
 const page = { issueCount: 1, prs: [match], hasNextPage: false, endCursor: null }
 
-beforeAll(() => {
-  sqlite.exec(`INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt)
-    VALUES ('user', 'User', 'a@example.org', 1, 0, 0), ('other', 'Other', 'b@example.org', 1, 0, 0)`)
-})
-
 beforeEach(async () => {
   vi.clearAllMocks()
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(enabledAt)
-  sqlite.exec('DELETE FROM extras_pr; DELETE FROM extras_fork')
   await addExtrasFork('user', 'me/repo')
 })
 
@@ -88,6 +82,7 @@ it('leaves both actions pending until one is disabled and preserves the other', 
   expect(sendPr).toHaveBeenCalledExactlyOnceWith({ userId: 'user', prId: 'PR_1' })
   expect(await getExtrasPr('user', 'PR_1')).toMatchObject({
     fork: 'me/repo',
+    headOid: 'tip',
     headRef: 'feature',
     branchHandledAt: null,
     defaultHandledAt: null
