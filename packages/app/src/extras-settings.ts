@@ -1,5 +1,5 @@
-import { extrasForkTable, extrasPrTable } from '@schema'
-import { and, asc, db, eq, isNotNull, isNull, or, sql } from 'void/db'
+import { extrasForkTable, extrasPrTable, stackTable, stackPrTable } from '@schema'
+import { and, asc, db, eq, inArray, isNotNull, isNull, or, sql } from 'void/db'
 
 import { pendingActions } from './extras-policy.ts'
 
@@ -131,4 +131,58 @@ export async function markExtrasHandled(userId: string, prId: string, feature: E
     .update(extrasPrTable)
     .set({ [fields[feature].handled]: new Date() })
     .where(and(eq(extrasPrTable.userId, userId), eq(extrasPrTable.prId, prId)))
+}
+
+export async function saveMergedHead(userId: string, prId: string, headOid: string): Promise<void> {
+  await db
+    .update(extrasPrTable)
+    .set({ headOid })
+    .where(
+      and(
+        eq(extrasPrTable.userId, userId),
+        eq(extrasPrTable.prId, prId),
+        isNull(extrasPrTable.headOid)
+      )
+    )
+}
+
+export async function keepBranchesForRecovery(userId: string, prIds: string[]): Promise<void> {
+  if (prIds.length === 0) {
+    return
+  }
+  await db
+    .update(extrasPrTable)
+    .set({ branchHandledAt: new Date() })
+    .where(
+      and(
+        eq(extrasPrTable.userId, userId),
+        inArray(extrasPrTable.prId, prIds),
+        isNull(extrasPrTable.branchHandledAt)
+      )
+    )
+}
+
+export interface RestackDependency {
+  status: { state: string; at: string } | null
+  heads: Record<string, string> | null
+}
+
+export async function readRestackDependency(stackId: string): Promise<RestackDependency | null> {
+  const row = await db
+    .select({
+      status: stackTable.restackStatus,
+      heads: stackTable.restackHeads
+    })
+    .from(stackTable)
+    .where(eq(stackTable.id, stackId))
+    .get()
+  return row ?? null
+}
+
+export async function findStackIdsForPr(prId: string): Promise<string[]> {
+  const rows = await db
+    .select({ stackId: stackPrTable.stackId })
+    .from(stackPrTable)
+    .where(eq(stackPrTable.prId, prId))
+  return rows.map(row => row.stackId)
 }

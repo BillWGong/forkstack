@@ -7,6 +7,7 @@ import {
   findExtrasFork,
   getExtrasPr,
   listExtrasForks,
+  keepBranchesForRecovery,
   markExtrasHandled,
   recordMergedPr,
   setExtrasFeature
@@ -179,4 +180,11 @@ it('stops scanning after OAuth revocation without advancing the scan', async () 
   await scanExtrasMergedPrs('user')
   expect(sendPr).not.toHaveBeenCalled()
   expect(await findExtrasFork('user', 'me/repo')).toMatchObject({ mergedScanAt: null })
+})
+
+it('keeps a branch for recovery after its stack link is removed', async () => {
+  const fork = await configureFork()
+  await recordMergedPr(fork, merged)
+  await keepBranchesForRecovery('user', ['PR_1'])
+  expect(await getExtrasPr('user', 'PR_1')).toMatchObject({ branchHandledAt: enabledAt })
 })

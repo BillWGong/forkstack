@@ -1,11 +1,15 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-import { expect, it } from 'vite-plus/test'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
+import type {
+  deleteMerged as deleteMergedCommand,
+  syncStack as syncStackCommand
+} from '../src/commands/sync.ts'
 import { chooseStack } from '../src/local-stack.ts'
 import type { LocalBranch } from '../src/local-stack.ts'
 
@@ -56,6 +60,28 @@ function createStack(git: (...args: string[]) => string, branches: string[]) {
   for (const branch of branches) {
     git('checkout', '--quiet', '-b', branch)
     git('commit', '--allow-empty', '--message', branch)
+  }
+}
+
+function commitNode(oid: string) {
+  return { kind: 'PullRequestCommit', commit: { oid } }
+}
+
+const mergedEvent = { kind: 'MergedEvent' }
+
+function mergedPr(
+  timeline: unknown[],
+  options: { fork?: string | null; previousPage?: boolean; headRefOid?: string } = {}
+) {
+  const { fork = 'me/repo', previousPage = false, headRefOid } = options
+  return {
+    state: 'MERGED',
+    headRepository: fork === null ? null : { nameWithOwner: fork },
+    headRefOid,
+    timelineItems: {
+      pageInfo: { hasNextPage: false, hasPreviousPage: previousPage },
+      nodes: timeline
+    }
   }
 }
 
@@ -416,3 +442,242 @@ it.skipIf(windows).each([false, true])(
     expect(git('branch', '--show-current')).toBe('child')
   }
 )
+
+describe('deleteMerged', () => {
+  const remotes = {
+    fork: 'me/repo',
+    forkRemote: 'origin',
+    upstream: 'upstream/repo',
+    upstreamRemote: 'upstream'
+  }
+
+  const testCwd = process.cwd()
+  let clone: ReturnType<typeof createClone>
+  let responseFile: string
+  let requestsFile: string
+  let deleteMerged: typeof deleteMergedCommand
+  let syncStack: typeof syncStackCommand
+
+  beforeEach(async () => {
+    clone = createClone()
+    process.chdir(clone.dir)
+    responseFile = join(clone.dir, 'graphql-response.json')
+    requestsFile = join(clone.dir, 'graphql-requests.jsonl')
+    // GH_PATH is Node, and gh's first `api` argument is this script in the test cwd.
+    // oxlint-disable-next-line node/no-sync -- the test setup runs before any request can be made
+    writeFileSync(
+      join(clone.dir, 'api'),
+      `
+        const fs = require('node:fs')
+        let input = ''
+        process.stdin.on('data', chunk => { input += chunk })
+        process.stdin.on('end', () => {
+          fs.appendFileSync(process.env.FORKSTACK_TEST_GH_REQUESTS, input + '\\n')
+          process.stdout.write(fs.readFileSync(process.env.FORKSTACK_TEST_GH_RESPONSE, 'utf8'))
+        })
+      `
+    )
+    vi.stubEnv('GH_PATH', process.execPath)
+    vi.stubEnv('FORKSTACK_TEST_GH_REQUESTS', requestsFile)
+    vi.stubEnv('FORKSTACK_TEST_GH_RESPONSE', responseFile)
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    // The gh module reads GH_PATH once, when the command module is loaded.
+    vi.resetModules()
+    const commands = await import('../src/commands/sync.ts')
+    deleteMerged = commands.deleteMerged
+    syncStack = commands.syncStack
+  })
+
+  afterEach(() => {
+    process.chdir(testCwd)
+    vi.restoreAllMocks()
+    vi.unstubAllEnvs()
+  })
+
+  function mockMergedPrs(prs: ReturnType<typeof mergedPr>[]) {
+    // oxlint-disable-next-line node/no-sync -- each test owns its temporary response file
+    writeFileSync(
+      responseFile,
+      JSON.stringify({
+        data: { repository: { pullRequests: { pageInfo: { hasNextPage: false }, nodes: prs } } }
+      })
+    )
+  }
+
+  function graphqlRequests(): { query: string; variables: { ref: string } }[] {
+    // oxlint-disable-next-line node/no-sync -- assertions run after the CLI request has finished
+    if (!existsSync(requestsFile)) {
+      return []
+    }
+    // oxlint-disable-next-line node/no-sync -- assertions run after the CLI request has finished
+    return readFileSync(requestsFile, 'utf8')
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map(line => JSON.parse(line) as { query: string; variables: { ref: string } })
+  }
+
+  function createFeature(squashOnTrunk = false) {
+    const { git } = clone
+    commitTrunk(git)
+    git('checkout', '--quiet', '-b', 'feature')
+    git('commit', '--allow-empty', '--message', 'feature')
+    const head = git('rev-parse', 'HEAD')
+    if (squashOnTrunk) {
+      git('checkout', '--quiet', 'main')
+      git('commit', '--allow-empty', '--message', 'squash merge')
+    }
+    git('checkout', '--quiet', 'main')
+    return { head, layer: localBranch('feature', [head]) }
+  }
+
+  function addLocalCommit() {
+    clone.git('checkout', '--quiet', 'feature')
+    clone.git('commit', '--allow-empty', '--message', 'local commit after merge')
+    const head = clone.git('rev-parse', 'HEAD')
+    clone.git('checkout', '--quiet', 'main')
+    return head
+  }
+
+  function branchHead() {
+    return clone.git('rev-parse', '--verify', '--quiet', 'refs/heads/feature')
+  }
+
+  it('deletes a branch deleted on the fork when its head was the merged PR head', async () => {
+    const { head, layer } = createFeature()
+    mockMergedPrs([
+      mergedPr([commitNode(head), mergedEvent], { fork: 'other/repo' }),
+      mergedPr([commitNode(head), mergedEvent])
+    ])
+
+    await deleteMerged(layer, remotes)
+
+    expect(branchHead()).toBe('')
+    expect(graphqlRequests()).toHaveLength(1)
+    expect(graphqlRequests()[0].variables.ref).toBe('feature')
+  })
+
+  it.each([false, true])(
+    'keeps local commits added after the merge (seen in the PR timeline: %s)',
+    async inTimeline => {
+      const { head: mergeHead, layer } = createFeature()
+      const localHead = addLocalCommit()
+      mockMergedPrs([
+        mergedPr(
+          [commitNode(mergeHead), mergedEvent, ...(inTimeline ? [commitNode(localHead)] : [])],
+          { headRefOid: localHead }
+        )
+      ])
+
+      await deleteMerged({ ...layer, headOid: localHead }, remotes)
+
+      expect(branchHead()).toBe(localHead)
+    }
+  )
+
+  it('uses the PR head after a squash merge, whose commits are absent from trunk', async () => {
+    const { head, layer } = createFeature(true)
+    const trunk = clone.git('rev-parse', 'main')
+    expect(clone.git('rev-list', `${trunk}..feature`)).toBe(head)
+    mockMergedPrs([mergedPr([commitNode(head), mergedEvent])])
+
+    await deleteMerged(layer, remotes)
+
+    expect(branchHead()).toBe('')
+  })
+
+  interface TimelineCase {
+    name: string
+    timeline: (head: string) => unknown[]
+    previousPage?: boolean
+  }
+
+  const unprovableTimelines: TimelineCase[] = [
+    { name: 'without a merge event', timeline: head => [commitNode(head)] },
+    {
+      name: 'with multiple merge events',
+      timeline: head => [commitNode(head), mergedEvent, mergedEvent]
+    },
+    { name: 'without a commit before the merge', timeline: () => [mergedEvent] },
+    {
+      name: 'with an incomplete earlier timeline page',
+      timeline: head => [commitNode(head), mergedEvent],
+      previousPage: true
+    }
+  ]
+
+  it.each(unprovableTimelines)(
+    'keeps the branch when the merge head is unprovable $name',
+    async ({ timeline, previousPage = false }) => {
+      const { head, layer } = createFeature()
+      mockMergedPrs([mergedPr(timeline(head), { previousPage })])
+
+      await deleteMerged(layer, remotes)
+
+      expect(branchHead()).toBe(head)
+    }
+  )
+
+  it('does not use an older PR when the newest matching PR has no provable head', async () => {
+    const { head, layer } = createFeature()
+    mockMergedPrs([mergedPr([commitNode(head)]), mergedPr([commitNode(head), mergedEvent])])
+
+    await deleteMerged(layer, remotes)
+
+    expect(branchHead()).toBe(head)
+  })
+
+  it('keeps the branch when no merged PR comes from the fork', async () => {
+    const { head, layer } = createFeature()
+    mockMergedPrs([mergedPr([commitNode(head), mergedEvent], { fork: null })])
+
+    await deleteMerged(layer, remotes)
+
+    expect(branchHead()).toBe(head)
+  })
+
+  it('prunes a deleted fork ref during full sync before using the merged PR head', async () => {
+    const remotesModule = await import('../src/remotes.ts')
+    vi.spyOn(remotesModule, 'findRemotes').mockResolvedValue(remotes)
+    const { head } = createFeature()
+    const { git, dir } = clone
+    const bare = join(dir, 'fork.git')
+    git('init', '--quiet', '--bare', bare)
+    git('config', `url.${pathToFileURL(bare).href}.insteadOf`, 'git@github.com:me/repo.git')
+    git(
+      'config',
+      '--add',
+      `url.${pathToFileURL(bare).href}.insteadOf`,
+      'https://github.com/me/repo.git'
+    )
+    git(
+      'config',
+      '--add',
+      `url.${pathToFileURL(bare).href}.insteadOf`,
+      'git@github.com:upstream/repo.git'
+    )
+    git('push', '--quiet', 'origin', 'main', 'feature')
+    git('update-ref', 'refs/remotes/origin/feature', head)
+    git('--git-dir', bare, 'update-ref', '-d', 'refs/heads/feature')
+    mockMergedPrs([mergedPr([commitNode(head), mergedEvent])])
+    git('checkout', '--quiet', 'feature')
+
+    await syncStack({ fork: 'origin', upstream: 'upstream' })
+
+    expect(branchHead()).toBe('')
+  })
+
+  it('uses an existing remote ref even when the PR head would allow deletion', async () => {
+    const { head: mergeHead, layer } = createFeature()
+    const localHead = addLocalCommit()
+    clone.git('update-ref', 'refs/remotes/origin/feature', mergeHead)
+    mockMergedPrs([mergedPr([commitNode(localHead), mergedEvent])])
+
+    await deleteMerged({ ...layer, headOid: localHead }, remotes)
+
+    expect(branchHead()).toBe(localHead)
+    expect(graphqlRequests()).toEqual([])
+  })
+})

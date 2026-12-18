@@ -23,6 +23,11 @@ const github = vi.hoisted(() => ({ prs: [] as PullRequest[] }))
 
 vi.mock('void/env', () => ({ env: { GITHUB_BOT_TOKEN: 'bot' } }))
 vi.mock('void/kv', () => ({ kv: { map: () => ({}) } }))
+vi.mock('../src/extras-settings.ts', () => ({
+  keepBranchesForRecovery: vi.fn<(userId: string, prIds: string[]) => Promise<void>>(() =>
+    Promise.resolve()
+  )
+}))
 vi.mock('../src/push-hook.ts', () => ({}))
 vi.mock('../src/stack-markers.ts', () => ({}))
 vi.mock('../src/stack.ts', () => ({}))

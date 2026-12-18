@@ -54,6 +54,42 @@ const LATEST_PR_STATE_QUERY = /* GraphQL */ `
   }
 `
 
+const LATEST_MERGED_PR_HEAD_QUERY = /* GraphQL */ `
+  query LatestMergedPrHead($owner: String!, $name: String!, $ref: String!) {
+    repository(owner: $owner, name: $name) {
+      pullRequests(
+        headRefName: $ref
+        states: MERGED
+        first: 100
+        orderBy: { field: CREATED_AT, direction: DESC }
+      ) {
+        pageInfo {
+          hasNextPage
+        }
+        nodes {
+          headRepository {
+            nameWithOwner
+          }
+          timelineItems(last: 100, itemTypes: [MERGED_EVENT, PULL_REQUEST_COMMIT]) {
+            pageInfo {
+              hasNextPage
+              hasPreviousPage
+            }
+            nodes {
+              kind: __typename
+              ... on PullRequestCommit {
+                commit {
+                  oid
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+`
+
 interface HeadPrsResult {
   repository: {
     pullRequests: { nodes: (PrRef & { headRepository: { nameWithOwner: string } | null })[] }
@@ -84,6 +120,50 @@ export async function getPrTemplate(upstream: string): Promise<string> {
   return template?.body ?? ''
 }
 
+interface LatestMergedPrHeadResult {
+  repository: {
+    pullRequests: {
+      pageInfo: { hasNextPage: boolean }
+      nodes: {
+        headRepository: { nameWithOwner: string } | null
+        timelineItems: {
+          pageInfo: { hasNextPage: boolean; hasPreviousPage: boolean }
+          nodes: (
+            | { kind: 'PullRequestCommit'; commit: { oid: string } }
+            | { kind: 'MergedEvent' }
+          )[]
+        }
+      }[]
+    }
+  }
+}
+
+type PrTimeline =
+  LatestMergedPrHeadResult['repository']['pullRequests']['nodes'][number]['timelineItems']
+
+// Returns the last PR commit before the first merge event, not the PR's current headRefOid, which may include pushes made after the merge.
+function headAtMerge(timeline: PrTimeline): string | null {
+  if (timeline.pageInfo.hasNextPage || timeline.pageInfo.hasPreviousPage) {
+    return null
+  }
+
+  const mergeIndexes = timeline.nodes.flatMap((node, index) =>
+    node.kind === 'MergedEvent' ? [index] : []
+  )
+  if (mergeIndexes.length !== 1) {
+    return null
+  }
+
+  const mergeIndex = mergeIndexes[0]
+  for (let i = mergeIndex - 1; i >= 0; i--) {
+    const node = timeline.nodes[i]
+    if (node.kind === 'PullRequestCommit') {
+      return node.commit.oid
+    }
+  }
+  return null
+}
+
 export async function findOpenPr(remotes: Remotes, branch: string): Promise<PrRef | null> {
   const [owner, name] = remotes.upstream.split('/')
   const result = await graphql<HeadPrsResult>(HEAD_PRS_QUERY, { owner, name, ref: branch })
@@ -105,6 +185,20 @@ export async function findPrState(remotes: Remotes, branch: string): Promise<Pul
   })
   const pr = result.repository.pullRequests.nodes.find(pr => isFrom(pr.headRepository, remotes))
   return pr?.state ?? 'OPEN'
+}
+
+export async function findMergedPrHead(remotes: Remotes, branch: string): Promise<string | null> {
+  const [owner, name] = remotes.upstream.split('/')
+  const result = await graphql<LatestMergedPrHeadResult>(LATEST_MERGED_PR_HEAD_QUERY, {
+    owner,
+    name,
+    ref: branch
+  })
+  if (result.repository.pullRequests.pageInfo.hasNextPage) {
+    return null
+  }
+  const pr = result.repository.pullRequests.nodes.find(pr => isFrom(pr.headRepository, remotes))
+  return pr ? headAtMerge(pr.timelineItems) : null
 }
 
 // A fork branch can't be the base of an upstream PR, so every PR in a stack merges into the trunk.

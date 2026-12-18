@@ -1,3 +1,4 @@
+import { GraphqlResponseError } from '@octokit/graphql'
 import { RequestError } from '@octokit/request-error'
 
 import { createClient } from './github.ts'
@@ -30,6 +31,86 @@ const FORK_QUERY = /* GraphQL */ `
       nameWithOwner
       isFork
       viewerPermission
+    }
+  }
+`
+
+const PR_QUERY = /* GraphQL */ `
+  query ($id: ID!, $ref: String!, $headRef: String!) {
+    node(id: $id) {
+      ... on PullRequest {
+        id
+        state
+        mergedAt
+        headRefName
+        baseRefName
+        baseRepository {
+          nameWithOwner
+          defaultBranchRef {
+            name
+            target {
+              oid
+            }
+          }
+        }
+        headRepository {
+          id
+          nameWithOwner
+          viewerPermission
+          defaultBranchRef {
+            name
+            target {
+              oid
+            }
+          }
+          pullRequests(baseRefName: $ref, states: OPEN, first: 100) {
+            totalCount
+          }
+          headRef: ref(qualifiedName: $headRef) {
+            target {
+              oid
+            }
+            associatedPullRequests(first: 100, states: OPEN) {
+              totalCount
+            }
+            branchProtectionRule {
+              id
+            }
+            rules(first: 100) {
+              pageInfo {
+                hasNextPage
+              }
+              nodes {
+                type
+              }
+            }
+          }
+        }
+        timelineItems(last: 100, itemTypes: [MERGED_EVENT, PULL_REQUEST_COMMIT]) {
+          pageInfo {
+            hasPreviousPage
+          }
+          nodes {
+            kind: __typename
+            ... on PullRequestCommit {
+              commit {
+                oid
+              }
+            }
+            ... on MergedEvent {
+              createdAt
+            }
+          }
+        }
+      }
+    }
+  }
+`
+
+const UPDATE_REFS_MUTATION = /* GraphQL */ `
+  mutation ($repositoryId: ID!, $updates: [RefUpdate!]!) {
+    updateRefs(input: { repositoryId: $repositoryId, refUpdates: $updates }) {
+      clientMutationId
     }
   }
 `
@@ -69,6 +150,34 @@ interface ViewerFork {
   viewerPermission: string | null
 }
 
+export interface ExtrasPrSnapshot {
+  id: string
+  state: 'OPEN' | 'CLOSED' | 'MERGED'
+  mergedAt: string | null
+  headRefName: string
+  baseRefName: string
+  baseRepository: {
+    nameWithOwner: string
+    defaultBranch: string
+    defaultOid: string
+  } | null
+  mergeHeadOid: string | null
+  repository: {
+    id: string
+    nameWithOwner: string
+    viewerPermission: string | null
+    defaultBranch: string
+    defaultOid: string
+    openBasePrs: number
+  } | null
+  head: {
+    oid: string
+    openHeadPrs: number
+    protected: boolean
+    rulesComplete: boolean
+  } | null
+}
+
 interface ViewerForksResult {
   viewer: {
     repositories: {
@@ -89,6 +198,41 @@ interface SearchResult {
       headRepository: { nameWithOwner: string } | null
     }[]
   }
+}
+
+type TimelineNode =
+  | { kind: 'PullRequestCommit'; commit: { oid: string } }
+  | { kind: 'MergedEvent'; createdAt: string }
+
+interface PrResult {
+  node: {
+    id: string
+    state: ExtrasPrSnapshot['state']
+    mergedAt: string | null
+    headRefName: string
+    baseRefName: string
+    baseRepository: {
+      nameWithOwner: string
+      defaultBranchRef: { name: string; target: { oid: string } } | null
+    } | null
+    headRepository: {
+      id: string
+      nameWithOwner: string
+      viewerPermission: string | null
+      defaultBranchRef: { name: string; target: { oid: string } } | null
+      pullRequests: { totalCount: number }
+      headRef: {
+        target: { oid: string } | null
+        associatedPullRequests: { totalCount: number }
+        branchProtectionRule: { id: string } | null
+        rules: { pageInfo: { hasNextPage: boolean }; nodes: { type: string }[] }
+      } | null
+    } | null
+    timelineItems: {
+      pageInfo: { hasPreviousPage: boolean }
+      nodes: TimelineNode[]
+    }
+  } | null
 }
 
 export async function searchMergedPrs(
@@ -144,6 +288,117 @@ export async function fetchViewerForks(token: string): Promise<ViewerFork[]> {
       : null
   } while (after)
   return forks
+}
+
+export async function fetchExtrasPr(
+  token: string,
+  prId: string,
+  headRef: string
+): Promise<ExtrasPrSnapshot | null> {
+  const result = await createClient(token)<PrResult>(PR_QUERY, {
+    id: prId,
+    ref: headRef,
+    headRef: `refs/heads/${headRef}`
+  })
+  const pr = result.node
+  if (!pr) {
+    return null
+  }
+
+  const repository = pr.headRepository
+  return {
+    id: pr.id,
+    state: pr.state,
+    mergedAt: pr.mergedAt,
+    headRefName: pr.headRefName,
+    baseRefName: pr.baseRefName,
+    baseRepository: pr.baseRepository?.defaultBranchRef
+      ? {
+          nameWithOwner: pr.baseRepository.nameWithOwner,
+          defaultBranch: pr.baseRepository.defaultBranchRef.name,
+          defaultOid: pr.baseRepository.defaultBranchRef.target.oid
+        }
+      : null,
+    mergeHeadOid: pr.timelineItems.pageInfo.hasPreviousPage
+      ? null
+      : headAtMerge(pr.timelineItems.nodes),
+    repository: repository?.defaultBranchRef
+      ? {
+          id: repository.id,
+          nameWithOwner: repository.nameWithOwner,
+          viewerPermission: repository.viewerPermission,
+          defaultBranch: repository.defaultBranchRef.name,
+          defaultOid: repository.defaultBranchRef.target.oid,
+          openBasePrs: repository.pullRequests.totalCount
+        }
+      : null,
+    head: repository?.headRef?.target
+      ? {
+          oid: repository.headRef.target.oid,
+          openHeadPrs: repository.headRef.associatedPullRequests.totalCount,
+          protected:
+            repository.headRef.branchProtectionRule !== null ||
+            repository.headRef.rules.nodes.length > 0,
+          rulesComplete: !repository.headRef.rules.pageInfo.hasNextPage
+        }
+      : null
+  }
+}
+
+// The merge event separates commits that were in the PR at merge time from pushes made afterwards.
+// `last: 100` still contains the tip of a long PR, but an absent event or ambiguous history yields null.
+export function headAtMerge(nodes: TimelineNode[]): string | null {
+  const mergeIndexes = nodes.flatMap((node, index) => (node.kind === 'MergedEvent' ? [index] : []))
+  if (mergeIndexes.length !== 1) {
+    return null
+  }
+  for (let i = mergeIndexes[0] - 1; i >= 0; i--) {
+    const node = nodes[i]
+    if (node.kind === 'PullRequestCommit') {
+      return node.commit.oid
+    }
+  }
+  return null
+}
+
+export async function updateRefs(
+  token: string,
+  repositoryId: string,
+  updates: { name: string; beforeOid: string; afterOid: string }[]
+): Promise<void> {
+  await createClient(token)(UPDATE_REFS_MUTATION, { repositoryId, updates })
+}
+
+export async function deleteBranchAtOid(
+  token: string,
+  repositoryId: string,
+  branch: string,
+  expectedOid: string
+): Promise<void> {
+  await updateRefs(token, repositoryId, [
+    {
+      name: `refs/heads/${branch}`,
+      beforeOid: expectedOid,
+      afterOid: '0000000000000000000000000000000000000000'
+    }
+  ])
+}
+
+// GitHub uses 422 for a failed beforeOid precondition, a non-fast-forward update, or a protected ref.
+export function isRefUpdateRejected(error: unknown): boolean {
+  if (error instanceof RequestError) {
+    return error.status === 409 || error.status === 422
+  }
+  // GraphQL answers a rejected updateRefs mutation with errors in an HTTP 200 response.
+  if (error instanceof GraphqlResponseError) {
+    return (
+      error.errors?.some(
+        item =>
+          item.type === 'UNPROCESSABLE' || /beforeOid|protected|fast[- ]forward/i.test(item.message)
+      ) ?? false
+    )
+  }
+  return false
 }
 
 // A revoked grant or an inaccessible repository cannot recover by retrying this message.
