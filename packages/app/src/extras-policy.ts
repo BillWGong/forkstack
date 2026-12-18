@@ -28,24 +28,3 @@ export function canDeleteBranch(pr: ExtrasPrSnapshot, mergeHead: string) {
     repo.pullRequests.totalCount === 0
   )
 }
-
-interface RestackEvidence {
-  status: { state: string; at: string } | null
-  heads: Record<string, string> | null
-}
-
-// A newer failure or a push to any dependent layer invalidates a successful restack.
-export function restackSucceeded(
-  evidence: RestackEvidence | undefined,
-  openAbove: { id: string; headOid: string }[],
-  mergedAt: Date
-): boolean {
-  if (openAbove.length === 0) {
-    return true
-  }
-  if (evidence?.status?.state !== 'done' || !evidence.heads) {
-    return false
-  }
-  const { status, heads } = evidence
-  return new Date(status.at) >= mergedAt && openAbove.every(pr => heads[pr.id] === pr.headOid)
-}

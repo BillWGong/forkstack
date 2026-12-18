@@ -25,9 +25,6 @@ export type RestackResult =
   | { state: 'needs-confirmation' }
   | { state: 'unverified'; reason: string }
 
-// Keep the exact heads for cleanup without exposing them in the live status.
-type RestackRun = RestackResult & { heads?: Record<string, string> }
-
 // Each replayed commit costs about five GitHub requests, and a Worker invocation can only make so many.
 const MAX_COMMITS = 100
 
@@ -96,7 +93,7 @@ export async function applySigningSettings(
 // Read GitHub again when the queued job runs; a branch can move after the request.
 // The whole rebase runs with the stack owner's OAuth grant and key, even when a maintainer or a merge started it.
 // GitHub then attributes the pushes to the author, so upstream applies its usual workflow approval policy to them.
-export async function restack(stack: StoredStack, request: RebaseRequest): Promise<RestackRun> {
+export async function restack(stack: StoredStack, request: RebaseRequest): Promise<RestackResult> {
   const token = await readGithubToken(stack.userId)
   if (!token) {
     return { state: 'signed-out' }
@@ -117,7 +114,7 @@ async function restackAs(
   token: string,
   stack: StoredStack,
   { onMain, confirmUnsigned }: RebaseRequest
-): Promise<RestackRun> {
+): Promise<RestackResult> {
   // 1. Plan from the current refs, including merged PRs that mark where the open layers start.
   const plan = await inspectRestack(
     token,
@@ -128,7 +125,7 @@ async function restackAs(
   }
   const { stack: state, plans, targets } = plan
   if (!(onMain ? targets.onMain : targets.layersOnly)) {
-    return completedRestack(plans, [])
+    return { state: 'done', updated: 0 }
   }
 
   // A layer that merged its parent or the base branch is replayed twice, once to check it and once onto its new parent.
@@ -160,16 +157,7 @@ async function restackAs(
     await git.updateBranches(state.repositoryId, result.updates)
   }
 
-  return result.stopped ?? completedRestack(plans, result.updates)
-}
-
-function completedRestack(plans: LayerPlan[], updates: RefUpdate[]): RestackRun {
-  // Reading the refs again would mistake a concurrent push for the result of this restack.
-  const moved = new Map(updates.map(update => [update.ref, update.afterOid]))
-  const heads = Object.fromEntries(
-    plans.map(plan => [plan.prId, moved.get(plan.ref) ?? plan.headOid])
-  )
-  return { state: 'done', updated: updates.length, heads }
+  return result.stopped ?? { state: 'done', updated: result.updates.length }
 }
 
 async function withScratchBranch<T>(git: Git, oid: string, run: (scratch: string) => Promise<T>) {

@@ -11,7 +11,7 @@ import {
   isUnavailableGrant,
   searchMergedPrs
 } from './extras-github.ts'
-import { canDeleteBranch, pendingActions, restackSucceeded } from './extras-policy.ts'
+import { canDeleteBranch, pendingActions } from './extras-policy.ts'
 import {
   findExtrasFork,
   getExtrasPr,
@@ -20,13 +20,11 @@ import {
   listPendingExtrasPrs,
   markExtrasScan,
   markExtrasHandled,
-  readRestackDependency,
   saveMergedHead,
   recordMergedPr
 } from './extras-settings.ts'
 import type { ExtrasFork, ExtrasPr } from './extras-settings.ts'
-import { canWrite, fetchPrs } from './github.ts'
-import { findStackId, getStack } from './stack.ts'
+import { canWrite } from './github.ts'
 
 const SCAN_OVERLAP_MS = 24 * 60 * 60 * 1000
 
@@ -90,7 +88,7 @@ export async function scanExtrasMergedPrs(userId: string): Promise<void> {
     after = page.hasNextPage ? page.endCursor : null
   } while (after)
 
-  // Include PRs still waiting for a restack, even when they no longer appear in search.
+  // Include PRs still pending from an earlier scan, even when they no longer appear in search.
   for (const pending of await listPendingExtrasPrs(userId)) {
     const fork = byName.get(pending.fork.toLowerCase())
     if (!fork) {
@@ -176,11 +174,8 @@ async function deleteMergedBranch(
   if (!stored.headOid) {
     await saveMergedHead(userId, prId, head)
   }
-  if (!(await dependentRestackSucceeded(token, stored))) {
-    return
-  }
 
-  // A user can disable cleanup or unlink the stack while the GitHub checks run.
+  // A user can disable cleanup while the GitHub checks run.
   const fork = await findExtrasFork(userId, stored.fork)
   const current = await getExtrasPr(userId, prId)
   if (!fork || !current || !pendingActions(fork, current).deleteMergedBranch) {
@@ -195,33 +190,4 @@ async function deleteMergedBranch(
     }
   }
   await markExtrasHandled(userId, prId, 'deleteMergedBranch')
-}
-
-async function dependentRestackSucceeded(token: string, stored: ExtrasPr) {
-  const stackId = await findStackId(stored.prId)
-  if (!stackId) {
-    return true
-  }
-  const stack = await getStack(stackId)
-  if (!stack || stack.userId !== stored.userId) {
-    return false
-  }
-  const index = stack.prs.findIndex(pr => pr.id === stored.prId)
-  if (index === -1) {
-    return false
-  }
-
-  const ids = stack.prs.slice(index + 1).map(pr => pr.id)
-  if (ids.length === 0) {
-    return true
-  }
-
-  const above = await fetchPrs(token, ids)
-  // GitHub omits inaccessible PRs. An incomplete result cannot prove they are closed.
-  if (above.length !== ids.length) {
-    return false
-  }
-  const open = above.filter(pr => pr.state === 'OPEN')
-  const dependency = open.length > 0 ? await readRestackDependency(stackId) : undefined
-  return restackSucceeded(dependency, open, stored.mergedAt)
 }

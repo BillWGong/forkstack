@@ -140,8 +140,8 @@ export async function runRestack(job: RestackJob): Promise<void> {
     if (!stack) {
       return
     }
-    const { heads, ...result } = await restack(stack, job)
-    await finishRestack(stackId, claim.at, result, heads)
+    const result = await restack(stack, job)
+    await finishRestack(stackId, claim.at, result)
   } catch (error) {
     await finishRestack(stackId, claim.at, { state: 'failed' })
     throw error
@@ -154,13 +154,12 @@ export async function runRestack(job: RestackJob): Promise<void> {
 async function finishRestack(
   stackId: string,
   startedAt: string,
-  outcome: RestackResult | { state: 'failed' },
-  heads: Record<string, string> | null = null
+  outcome: RestackResult | { state: 'failed' }
 ) {
   const status = { ...outcome, at: new Date().toISOString() }
   const rows = await db
     .update(stackTable)
-    .set({ restackStatus: status, restackHeads: heads })
+    .set({ restackStatus: status })
     .where(
       and(
         eq(stackTable.id, stackId),

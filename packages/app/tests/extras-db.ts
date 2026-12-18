@@ -10,5 +10,7 @@ beforeAll(() => {
 })
 
 beforeEach(() => {
-  sqlite.exec('DELETE FROM extras_pr; DELETE FROM extras_fork; DELETE FROM stack')
+  sqlite.exec(
+    'DELETE FROM extras_pr; DELETE FROM extras_fork; DELETE FROM stack_pr; DELETE FROM stack'
+  )
 })

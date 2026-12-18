@@ -1,0 +1,1 @@
+ALTER TABLE `stack` DROP COLUMN `restackHeads`;

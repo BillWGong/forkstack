@@ -5,66 +5,16 @@ import { deleteBranchAtOid, fetchExtrasPr } from '../src/extras-github.ts'
 import {
   addExtrasFork,
   getExtrasPr,
-  keepBranchesForRecovery,
   listExtrasForks,
   recordMergedPr,
   setExtrasFeature
 } from '../src/extras-settings.ts'
 import { processExtrasPr } from '../src/extras.ts'
-import { runRestack } from '../src/restack-job.ts'
 import { sqlite } from './extras-db.ts'
-
-const { fetchPrs, updateBranches } = vi.hoisted(() => ({
-  fetchPrs: vi.fn<() => Promise<{ id: string; headOid: string; state: string }[]>>(),
-  updateBranches: vi.fn<() => Promise<void>>()
-}))
 
 vi.mock('void/db', () => import('./extras-db.ts'))
 vi.mock('void/queues', () => ({ queues: {} }))
-vi.mock('void/env', () => ({ env: {} }))
-vi.mock('void/kv', () => ({ kv: { map: () => ({}) } }))
 vi.mock('../src/account.ts', () => ({ readGithubToken: () => Promise.resolve('token') }))
-vi.mock('../src/restack-live.ts', () => ({ publishStatus: () => Promise.resolve() }))
-vi.mock('../src/stack-status.ts', () => ({ clearStackStatus: () => Promise.resolve() }))
-vi.mock('../src/signing-key.ts', () => ({ loadSigner: () => Promise.resolve(null) }))
-vi.mock('../src/git.ts', () => ({
-  createGit: () => ({
-    createBranch: () => Promise.resolve(),
-    deleteBranch: () => Promise.resolve(),
-    updateBranches
-  })
-}))
-vi.mock('../src/replay.ts', () => ({ replayLayer: () => Promise.resolve({ head: 'replayed' }) }))
-vi.mock('../src/github.ts', async original => ({
-  ...(await original<object>()),
-  fetchPrs,
-  fetchViewerPermission: () => Promise.resolve('WRITE'),
-  fetchRestackState: () =>
-    Promise.resolve({
-      repo: 'me/repo',
-      repositoryId: 'repo',
-      mainOid: 'main',
-      merged: 1,
-      requiresSignatures: false,
-      verifiedPrIds: new Set(),
-      layers: [
-        {
-          prId: 'PR_1',
-          ref: 'feature',
-          headOid: 'tip',
-          commits: new Map([['tip', ['old']]]),
-          pastHeads: []
-        },
-        {
-          prId: 'PR_2',
-          ref: 'child',
-          headOid: 'before',
-          commits: new Map([['before', ['tip']]]),
-          pastHeads: []
-        }
-      ]
-    })
-}))
 vi.mock(import('../src/extras-github.ts'), async original => ({
   ...(await original()),
   fetchExtrasPr: vi.fn<typeof fetchExtrasPr>(),
@@ -125,22 +75,15 @@ it('skips queued cleanup after the switch is turned off', async () => {
   expect(fetchExtrasPr).not.toHaveBeenCalled()
 })
 
-it.each(['disabled', 'unlinked'])(
-  'rechecks pending cleanup when %s during GitHub reads',
-  async reason => {
-    vi.mocked(fetchExtrasPr).mockImplementationOnce(async () => {
-      if (reason === 'disabled') {
-        const [fork] = await listExtrasForks('user')
-        await setExtrasFeature(fork, 'deleteMergedBranch', false)
-      } else {
-        await keepBranchesForRecovery('user', ['PR_1'])
-      }
-      return snapshot()
-    })
-    await processExtrasPr('user', 'PR_1')
-    expect(deleteBranchAtOid).not.toHaveBeenCalled()
-  }
-)
+it('rechecks pending cleanup when the switch is turned off during GitHub reads', async () => {
+  vi.mocked(fetchExtrasPr).mockImplementationOnce(async () => {
+    const [fork] = await listExtrasForks('user')
+    await setExtrasFeature(fork, 'deleteMergedBranch', false)
+    return snapshot()
+  })
+  await processExtrasPr('user', 'PR_1')
+  expect(deleteBranchAtOid).not.toHaveBeenCalled()
+})
 
 it.each([
   ['a new push', { headRef: { ...headRef, target: { oid: 'new' } } }],
@@ -190,30 +133,15 @@ it('treats a lost ref race as final', async () => {
   expect((await getExtrasPr('user', 'PR_1'))?.branchHandledAt).toBeInstanceOf(Date)
 })
 
-it('waits for a successful restack and keeps the branch if a child moved immediately afterwards', async () => {
-  const at = new Date().toISOString()
+it('deletes a merged branch in a stack without waiting for a restack', async () => {
   sqlite
-    .prepare(`INSERT INTO stack (id, userId, baseRepo, headRepo, createdAt, restackStatus)
-    VALUES ('stack', 'user', 'upstream/repo', 'me/repo', 0, ?)`)
-    .run(JSON.stringify({ state: 'running', at }))
+    .prepare(`INSERT INTO stack (id, userId, baseRepo, headRepo, createdAt)
+    VALUES ('stack', 'user', 'upstream/repo', 'me/repo', 0)`)
+    .run()
   sqlite.exec(
     `INSERT INTO stack_pr (prId, stackId, position) VALUES ('PR_1', 'stack', 0), ('PR_2', 'stack', 1)`
   )
 
-  const child = { id: 'PR_2', headOid: 'later-push', state: 'OPEN' }
-  fetchPrs.mockResolvedValue([child])
   await processExtrasPr('user', 'PR_1')
-  expect(deleteBranchAtOid).not.toHaveBeenCalled()
-
-  await runRestack({ stackId: 'stack', onMain: true, startedAt: at })
-  expect(updateBranches).toHaveBeenCalledWith('repo', [
-    { ref: 'child', beforeOid: 'before', afterOid: 'replayed' }
-  ])
-  await processExtrasPr('user', 'PR_1')
-  expect(deleteBranchAtOid).not.toHaveBeenCalled()
-  expect((await getExtrasPr('user', 'PR_1'))?.branchHandledAt).toBeNull()
-
-  fetchPrs.mockResolvedValue([{ ...child, headOid: 'replayed' }])
-  await processExtrasPr('user', 'PR_1')
-  expect(deleteBranchAtOid).toHaveBeenCalledOnce()
+  expect(deleteBranchAtOid).toHaveBeenCalledExactlyOnceWith('token', 'repo', 'feature', 'tip')
 })

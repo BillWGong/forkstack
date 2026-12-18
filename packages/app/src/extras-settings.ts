@@ -1,5 +1,5 @@
-import { extrasForkTable, extrasPrTable, stackTable } from '@schema'
-import { and, asc, db, eq, inArray, isNotNull, isNull, or, sql } from 'void/db'
+import { extrasForkTable, extrasPrTable } from '@schema'
+import { and, asc, db, eq, isNotNull, isNull, or, sql } from 'void/db'
 
 import { pendingActions } from './extras-policy.ts'
 
@@ -144,29 +144,4 @@ export async function saveMergedHead(userId: string, prId: string, headOid: stri
         isNull(extrasPrTable.headOid)
       )
     )
-}
-
-export async function keepBranchesForRecovery(userId: string, prIds: string[]): Promise<void> {
-  if (prIds.length === 0) {
-    return
-  }
-  await db
-    .update(extrasPrTable)
-    .set({ branchHandledAt: new Date() })
-    .where(
-      and(
-        eq(extrasPrTable.userId, userId),
-        inArray(extrasPrTable.prId, prIds),
-        isNull(extrasPrTable.branchHandledAt)
-      )
-    )
-}
-
-// The UI hides status after a day. Cleanup still needs the stored result.
-export async function readRestackDependency(stackId: string) {
-  return db
-    .select({ status: stackTable.restackStatus, heads: stackTable.restackHeads })
-    .from(stackTable)
-    .where(eq(stackTable.id, stackId))
-    .get()
 }
