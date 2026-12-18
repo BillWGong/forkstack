@@ -23,7 +23,8 @@ export default defineConfig({
   },
   routing: {
     typedRoutes: true,
-    revalidate: { '/stacks/*/preview.png': 300 }
+    revalidate: { '/stacks/*/preview.png': 300 },
+    revalidateQueryAllowlist: { '/stacks/*/preview.png': ['v', 'layout'] }
   },
   worker: {
     // Browser Run's screenshot API renders the stack preview.

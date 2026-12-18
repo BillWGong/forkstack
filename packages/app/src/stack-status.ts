@@ -25,20 +25,43 @@ export function fetchStackPrs(stackId: string): Promise<PullRequest[] | null> {
   return readStackPrs(stackId, STATUS_SECONDS)
 }
 
-async function readStackPrs(stackId: string, maxAgeSeconds: number): Promise<CountedPr[] | null> {
+async function cachedPrs(stackId: string, maxAgeSeconds: number) {
   const cached = await prsByStack.get(stackId)
-  if (cached && Date.now() - cached.fetchedAt < maxAgeSeconds * 1000) {
-    return cached.prs
-  }
+  return cached && Date.now() - cached.fetchedAt < maxAgeSeconds * 1000 ? cached.prs : null
+}
 
-  const stack = await getStack(stackId)
+// The page and its image must agree on membership, even while a KV invalidation propagates.
+export async function loadStackView(stackId: string) {
+  const [stack, cached] = await Promise.all([getStack(stackId), cachedPrs(stackId, STATUS_SECONDS)])
   if (!stack) {
     return null
   }
 
+  const current =
+    cached &&
+    cached.length === stack.prs.length &&
+    cached.every(
+      (pr, i) => pr.id === stack.prs[i].id && (!stack.archivedAt || pr.state === 'MERGED')
+    )
+  const ready = current ? cached : null
+  const prs = ready ? Promise.resolve(ready) : refreshStackPrs(stackId, stack.prs)
+  return { stack, ready, prs }
+}
+
+async function readStackPrs(stackId: string, maxAgeSeconds: number): Promise<CountedPr[] | null> {
+  const cached = await cachedPrs(stackId, maxAgeSeconds)
+  if (cached) {
+    return cached
+  }
+
+  const stack = await getStack(stackId)
+  return stack ? refreshStackPrs(stackId, stack.prs) : null
+}
+
+async function refreshStackPrs(stackId: string, members: StoredStack['prs']) {
   const prs = await fetchPrsWithCounts(
     env.GITHUB_BOT_TOKEN,
-    stack.prs.map(pr => pr.id)
+    members.map(pr => pr.id)
   )
   await prsByStack.put(stackId, { prs, fetchedAt: Date.now() }, { ttl: BUTTON_SECONDS })
   return prs

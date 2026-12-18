@@ -11,10 +11,11 @@ import type { CloudContext } from 'void'
 import { actions, loader as dashboard } from '../pages/(app)/dashboard.server.ts'
 import type { Props as DashboardProps } from '../pages/(app)/dashboard.server.ts'
 import DashboardPage from '../pages/(app)/dashboard.tsx'
-import { loader } from '../pages/(app)/stacks/[id]/index.server.ts'
+import { head, loader } from '../pages/(app)/stacks/[id]/index.server.ts'
 import type { Props } from '../pages/(app)/stacks/[id]/index.server.ts'
 import StackPage from '../pages/(app)/stacks/[id]/index.tsx'
 import { GET as loadHistory } from '../routes/dashboard/history.ts'
+import { GET as preview } from '../routes/stacks/[id]/preview.png.ts'
 import { updateComment } from '../src/github.ts'
 import { saveMembers, unlinkPrs } from '../src/stack-link.ts'
 import { getStack, replaceStackPrs } from '../src/stack.ts'
@@ -23,6 +24,11 @@ const sqlite = await vi.hoisted(async () => {
   const { default: Database } = await import('better-sqlite3')
   return new Database(':memory:')
 })
+
+const { readSnapshot, defer } = vi.hoisted(() => ({
+  readSnapshot: vi.fn(),
+  defer: vi.fn((load: () => Promise<unknown>) => load())
+}))
 
 vi.mock('void/db', async () => {
   const { drizzle } = await import('drizzle-orm/better-sqlite3')
@@ -37,10 +43,7 @@ vi.mock('void/db', async () => {
   )
   return { ...(await import('drizzle-orm')), db: Object.assign(drizzle(sqlite), { batch }) }
 })
-vi.mock('void', async original => ({
-  ...(await original<object>()),
-  defer: (load: () => Promise<unknown>) => load()
-}))
+vi.mock('void', async original => ({ ...(await original<object>()), defer }))
 vi.mock('void/auth', () => ({ getUser: () => null, requireAuth: () => ({ id: 'owner' }) }))
 vi.mock('void/client', () => ({}))
 vi.mock('@void/react', () => ({
@@ -50,9 +53,15 @@ vi.mock('@void/react', () => ({
 }))
 vi.mock('../src/account.ts', () => ({ getGithubToken: () => Promise.resolve('token') }))
 vi.mock('void/env', () => ({ env: { GITHUB_BOT_TOKEN: 'bot' } }))
+// Inspect what the image renderer receives without requiring a Browser Run binding.
+vi.mock('void/image', () => ({ renderOgImage: async (card: unknown) => String(await card) }))
 vi.mock('void/kv', () => ({
   kv: {
-    map: () => ({ get: () => null, put: () => Promise.resolve(), delete: () => Promise.resolve() })
+    map: () => ({
+      get: readSnapshot,
+      put: () => Promise.resolve(),
+      delete: () => Promise.resolve()
+    })
   }
 }))
 vi.mock('../src/restack-job.ts', () => ({
@@ -108,6 +117,7 @@ const app = new Hono()
     const props = (await loader(c as CloudContext)) as Props
     return render(<StackPage {...props} />)
   })
+  .get('/stacks/:id/preview.png', preview as unknown as Handler)
   .post('/delete', actions.deleteStack as unknown as Handler, c => c.body(null, 204))
 
 function deleteSharedStack() {
@@ -136,6 +146,60 @@ beforeEach(() => {
     VALUES ('shared', 'owner', 'upstream/repo', 'owner/repo', 0, NULL);
     INSERT INTO stack_pr (prId, stackId, position, commentId)
     VALUES ('1', 'shared', 0, 'first'), ('2', 'shared', 1, 'second')`)
+})
+
+// Crawlers read the head before the deferred review and rebase controls are rendered.
+const crawler = new Hono().get('/stacks/:id', async c => {
+  defer.mockResolvedValueOnce(null)
+  const props = (await loader(c as CloudContext)) as Props
+  const meta = head(c as CloudContext, props)?.meta
+  return c.json({
+    og: meta?.find(tag => tag.property === 'og:image')?.content,
+    twitter: meta?.find(tag => tag.name === 'twitter:image')?.content,
+    twitterTitle: meta?.find(tag => tag.name === 'twitter:title')?.content
+  })
+})
+
+async function previewUrls() {
+  const response = await crawler.request('/stacks/shared')
+  expect(response.status).toBe(200)
+  return response.json<{ og: string; twitter: string; twitterTitle: string }>()
+}
+
+it('refreshes both preview layouts as the stack merges, even with a stale snapshot', async () => {
+  const prs = [
+    { ...pr('1'), state: 'OPEN' },
+    { ...pr('2'), state: 'OPEN' }
+  ]
+  readSnapshot.mockReturnValue({ fetchedAt: Date.now(), prs })
+
+  const open = await previewUrls()
+  expect(open.twitter).not.toBe(open.og)
+  expect(open.twitterTitle).toBe('2 PRs in repo')
+  prs[0].comments++
+  expect(await previewUrls()).toEqual(open)
+
+  prs[0].state = 'MERGED'
+  const partial = await previewUrls()
+  expect(partial.og).not.toBe(open.og)
+  expect(partial.twitter).not.toBe(open.twitter)
+
+  // The database has seen the last merge but this region still has an open PR in KV.
+  sqlite.exec("UPDATE stack SET archivedAt = unixepoch('2025-01-01') * 1000")
+  const archived = await previewUrls()
+  expect(archived.og).not.toBe(partial.og)
+  expect(archived.twitter).not.toBe(partial.twitter)
+
+  const og = await app.request(archived.og)
+  const twitter = await app.request(archived.twitter)
+  const cards = await Promise.all([og.text(), twitter.text()])
+  for (const card of cards) {
+    expect(card.match(/>Merged</g)).toHaveLength(2)
+  }
+  expect(cards[0]).toMatch(/<footer>.*2 pull requests/s)
+  expect(cards[1]).toMatch(/2 pull requests.*<\/header>/s)
+  const previous = await app.request(partial.twitter)
+  expect(previous.headers.get('location')).toBe(new URL(archived.twitter, 'http://localhost').href)
 })
 
 it('keeps an old stack public at its original URL until the owner deletes it', async () => {

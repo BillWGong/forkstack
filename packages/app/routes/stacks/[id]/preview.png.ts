@@ -3,21 +3,40 @@ import { renderOgImage } from 'void/image'
 
 import mono from '../../../src/preview/ibm-plex-mono-latin-500-normal.woff2?inline'
 import sans from '../../../src/preview/instrument-sans-latin-wght-normal.woff2?inline'
+import { previewRevision } from '../../../src/preview/revision.ts'
 import { stackPreview } from '../../../src/preview/stack.ts'
-import { fetchStackPrs } from '../../../src/stack-status.ts'
+import { loadStackView } from '../../../src/stack-status.ts'
 
 function fontBytes(url: string) {
   return Uint8Array.from(atob(url.split(',')[1]), char => char.codePointAt(0)!)
 }
 
 export const GET = defineHandler(async c => {
+  const stackId = c.req.param('id')!
+  const layout = c.req.query('layout') ?? 'og'
+  if (layout !== 'og' && layout !== 'twitter') {
+    return c.notFound()
+  }
+
   try {
-    const prs = await fetchStackPrs(c.req.param('id')!)
+    const view = await loadStackView(stackId)
+    const prs = await view?.prs
     if (!prs?.length) {
       return await c.notFound()
     }
 
-    const png = await renderOgImage(stackPreview(prs[0].baseRepo, prs), {
+    // A PR may have changed since the page was fetched. Never cache new artwork at an old revision.
+    const version = c.req.query('v')
+    if (version !== undefined) {
+      const revision = await previewRevision(prs)
+      if (version !== revision) {
+        const url = new URL(c.req.url)
+        url.searchParams.set('v', revision)
+        return c.redirect(url)
+      }
+    }
+
+    const png = await renderOgImage(stackPreview(prs[0].baseRepo, prs, layout), {
       font: ['Instrument Sans', 'sans-serif'],
       fonts: [
         { name: 'Instrument Sans', data: fontBytes(sans) },
