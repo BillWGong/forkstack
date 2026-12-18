@@ -4,6 +4,8 @@ import { queues } from 'void/queues'
 import { readGithubToken } from './account.ts'
 import type { ExtrasPrSnapshot } from './extras-github.ts'
 import {
+  compareDefaultBranch,
+  fastForwardBranch,
   fetchExtrasPr,
   isRefUpdateRejected,
   isUnavailableGrant,
@@ -19,7 +21,7 @@ import {
   markExtrasHandled,
   recordMergedPr
 } from './extras-settings.ts'
-import type { ExtrasFork } from './extras-settings.ts'
+import type { ExtrasFork, ExtrasPr } from './extras-settings.ts'
 import { updateRefs } from './git.ts'
 import { canWrite } from './github.ts'
 
@@ -110,7 +112,11 @@ export async function scanExtrasMergedPrs(userId: string): Promise<void> {
 
 export async function processExtrasPr(userId: string, prId: string): Promise<void> {
   const stored = await getExtrasPr(userId, prId)
-  if (!stored?.actions.deleteMergedBranch) {
+  if (!stored) {
+    return
+  }
+  const { actions } = stored
+  if (!actions.deleteMergedBranch && !actions.syncDefaultBranch) {
     return
   }
 
@@ -134,13 +140,24 @@ export async function processExtrasPr(userId: string, prId: string): Promise<voi
 
   const repo = pr.headRepository
   if (!pr.merged || !repo || repo.nameWithOwner.toLowerCase() !== stored.fork.toLowerCase()) {
-    await markExtrasHandled(userId, prId, 'deleteMergedBranch')
+    if (actions.deleteMergedBranch) {
+      await markExtrasHandled(userId, prId, 'deleteMergedBranch')
+    }
+    if (actions.syncDefaultBranch) {
+      await markExtrasHandled(userId, prId, 'syncDefaultBranch')
+    }
     return
   }
   if (!canWrite(repo.viewerPermission)) {
     return
   }
 
+  if (actions.syncDefaultBranch) {
+    await syncDefaultBranch(token, stored, repo, pr.baseRepository)
+  }
+  if (!actions.deleteMergedBranch) {
+    return
+  }
   const update = mergedBranchDeletion(pr, stored)
   if (update) {
     // The user may have disabled cleanup while the GitHub checks ran.
@@ -158,4 +175,45 @@ export async function processExtrasPr(userId: string, prId: string): Promise<voi
     }
   }
   await markExtrasHandled(userId, prId, 'deleteMergedBranch')
+}
+
+async function syncDefaultBranch(
+  token: string,
+  stored: ExtrasPr,
+  repo: NonNullable<ExtrasPrSnapshot['headRepository']>,
+  base: ExtrasPrSnapshot['baseRepository']
+) {
+  const { userId, prId } = stored
+  const fork = repo.defaultBranchRef
+  const upstream = base?.defaultBranchRef
+  if (!fork || !upstream || base.nameWithOwner.toLowerCase() === repo.nameWithOwner.toLowerCase()) {
+    await markExtrasHandled(userId, prId, 'syncDefaultBranch')
+    return
+  }
+  const comparison = await compareDefaultBranch(
+    token,
+    base.nameWithOwner,
+    repo.nameWithOwner.split('/')[0],
+    fork.name,
+    upstream.name,
+    fork.target.oid,
+    upstream.target.oid
+  )
+  if (!comparison?.fastForward || comparison.forkOid === comparison.upstreamOid) {
+    await markExtrasHandled(userId, prId, 'syncDefaultBranch')
+    return
+  }
+
+  const current = await getExtrasPr(userId, prId)
+  if (!current?.actions.syncDefaultBranch) {
+    return
+  }
+  try {
+    await fastForwardBranch(token, repo.id, fork.name, comparison.forkOid, comparison.upstreamOid)
+  } catch (error) {
+    if (!isRefUpdateRejected(error)) {
+      throw error
+    }
+  }
+  await markExtrasHandled(userId, prId, 'syncDefaultBranch')
 }

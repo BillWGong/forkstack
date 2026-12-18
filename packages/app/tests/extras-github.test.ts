@@ -1,10 +1,16 @@
 import { GraphqlResponseError } from '@octokit/graphql'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { fetchExtrasPr, isRefUpdateRejected, searchMergedPrs } from '../src/extras-github.ts'
+import {
+  compareDefaultBranch,
+  fetchExtrasPr,
+  isRefUpdateRejected,
+  searchMergedPrs
+} from '../src/extras-github.ts'
 import { updateRefs } from '../src/git.ts'
 
 const HEAD = 'a'.repeat(40)
+const AFTER_MERGE = 'b'.repeat(40)
 
 describe('pull request snapshot query', () => {
   afterEach(() => vi.unstubAllGlobals())
@@ -40,6 +46,56 @@ describe('pull request snapshot query', () => {
     const body = JSON.parse(payload as string)
     expect(body.query).toContain('headRefOid')
     expect(body.query).toMatch(/\bheadRef\b/)
+  })
+})
+
+describe('default branch comparison', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('uses the merge base and behind count to allow only fast-forward', async () => {
+    const fetch = vi.fn<(url: string | URL | Request, init?: RequestInit) => Promise<Response>>(
+      () =>
+        Promise.resolve(
+          Response.json({
+            merge_base_commit: { sha: HEAD },
+            base_commit: { sha: HEAD },
+            ahead_by: 2,
+            behind_by: 0,
+            total_commits: 2
+          })
+        )
+    )
+    vi.stubGlobal('fetch', fetch)
+
+    await expect(
+      compareDefaultBranch('token', 'upstream/repo', 'me', 'main', 'main', HEAD, AFTER_MERGE)
+    ).resolves.toEqual({ fastForward: true, forkOid: HEAD, upstreamOid: AFTER_MERGE })
+  })
+
+  it('rejects divergence when the merge base is not the fork head', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          Response.json({
+            merge_base_commit: { sha: AFTER_MERGE },
+            ahead_by: 1,
+            behind_by: 2
+          })
+        )
+      )
+    )
+
+    const result = await compareDefaultBranch(
+      'token',
+      'upstream/repo',
+      'me',
+      'main',
+      'main',
+      HEAD,
+      AFTER_MERGE
+    )
+    expect(result?.fastForward).toBe(false)
   })
 })
 
