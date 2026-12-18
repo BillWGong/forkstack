@@ -219,14 +219,13 @@ function ReviewLabel({ icon, label }: { icon: string; label: string }) {
 // Formatted in UTC, so the server and the browser render the same date.
 const DATE_FORMAT = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' })
 
-/** Says an archived stack is finished, and when forkstack deletes it. */
-export function ArchivedNotice({ deletesAt }: { deletesAt: string }) {
+export function ArchivedNotice({ archivedAt }: { archivedAt: string }) {
   return (
     <span className='flex items-center gap-2 text-sm text-neutral-500'>
       <span className='i-octicon-archive-16' />
       <span>
-        All merged · Deleted on{' '}
-        <time dateTime={deletesAt}>{DATE_FORMAT.format(new Date(deletesAt))}</time>
+        All merged · Archived on{' '}
+        <time dateTime={archivedAt}>{DATE_FORMAT.format(new Date(archivedAt))}</time>
       </span>
     </span>
   )

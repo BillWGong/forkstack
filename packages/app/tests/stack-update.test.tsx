@@ -68,7 +68,7 @@ vi.mock('../src/stack.ts', () => ({
   listStacks: () => Promise.resolve(world.saved),
   replaceStackPrs: (_stack: StoredStack, prs: PullRequest[]) => {
     world.done.push({ saved: prs.map(pr => pr.id) })
-    return Promise.resolve()
+    return Promise.resolve(true)
   }
 }))
 vi.mock('../src/restack-job.ts', () => ({

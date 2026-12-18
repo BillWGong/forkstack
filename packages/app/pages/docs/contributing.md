@@ -109,7 +109,9 @@ It rebases each branch onto the new head of the one below it, and the bottom ope
 
 When a branch conflicts, resolve the conflicts, `git add` them, and run `forkstack rebase --continue`. Run `forkstack rebase --abort` to restore every branch as it was.
 
-You don't need to rebase after a merge. When the bottom PR merges, forkstack rebases the rest on GitHub. You can also rebase from the [dashboard](/dashboard). Merged PRs stay in the stack, so its page and the comment on each PR keep showing the whole stack. Once every PR has merged, the comments drop their links to forkstack, and the stack moves to the history on your dashboard. forkstack forgets it 30 days later, and the comments stay on the PRs.
+You don't need to rebase after a merge. When the bottom PR merges, forkstack rebases the rest on GitHub. You can also rebase from the [dashboard](/dashboard). Merged PRs stay in the stack, so its page and the comment on each PR keep showing the whole stack.
+
+Once every PR has merged, the comments lose their action buttons and the stack moves to **History** on your dashboard. Choose **View** to open the public stack page and share its URL. The link stays the same and has no expiration date. Deleting the stack from History breaks the link and leaves the PRs and their comments on GitHub.
 
 After forkstack rebases on GitHub, your local branches are behind. Bring them up to date:
 

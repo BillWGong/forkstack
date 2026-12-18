@@ -1,6 +1,6 @@
 import type { PullRequest } from '@forkstack/core/discovery'
 import { stackPrTable, stackTable } from '@schema'
-import { and, asc, db, desc, eq, inArray, isNull, lte } from 'void/db'
+import { and, asc, db, desc, eq, exists, inArray, isNull, sql } from 'void/db'
 import type { SQL } from 'void/db'
 
 export interface StoredStack {
@@ -28,10 +28,6 @@ export function listStacks(userId: string): Promise<StoredStack[]> {
 export async function getStack(id: string): Promise<StoredStack | null> {
   const stacks = await queryStacks(eq(stackTable.id, id))
   return stacks.at(0) ?? null
-}
-
-export function listArchivedBefore(date: Date): Promise<StoredStack[]> {
-  return queryStacks(lte(stackTable.archivedAt, date))
 }
 
 export async function findStackId(prId: string): Promise<string | null> {
@@ -63,39 +59,82 @@ export async function createStack(userId: string, prs: PullRequest[]): Promise<s
 
 // Rewrites which PRs belong to a stack without changing its id, so links to it keep working.
 // Comment ids of PRs that stay are kept. New PRs have none until a marker is posted.
-export async function replaceStackPrs(stack: StoredStack, prs: PullRequest[]): Promise<void> {
+export async function replaceStackPrs(stack: StoredStack, prs: PullRequest[]): Promise<boolean> {
   const commentIds = new Map(stack.prs.map(pr => [pr.id, pr.commentId]))
-  const rows = prs.map((pr, position) => ({
+  const rows = prs.map(pr => ({
     prId: pr.id,
-    stackId: stack.id,
-    position,
     commentId: commentIds.get(pr.id) ?? null
   }))
 
-  await db.batch([
-    db.delete(stackPrTable).where(eq(stackPrTable.stackId, stack.id)),
-    db.insert(stackPrTable).values(rows)
+  // Skip both writes if the stack was archived while the owner was checking GitHub.
+  // The array keys from json_each supply the new positions in the same D1 batch.
+  const active = activeStackExists(stack.id)
+  const current = and(eq(stackPrTable.stackId, stack.id), active)
+  const replacements = db
+    .select({
+      prId: sql`json_extract(value, '$.prId')`.as('prId'),
+      stackId: sql`${stack.id}`.as('stackId'),
+      position: sql`key`.as('position'),
+      commentId: sql`json_extract(value, '$.commentId')`.as('commentId')
+    })
+    .from(sql`json_each(${JSON.stringify(rows)})`)
+    .where(active)
+  const [, inserted] = await db.batch([
+    db.delete(stackPrTable).where(current),
+    db.insert(stackPrTable).select(replacements).returning({ id: stackPrTable.prId })
   ])
+  return inserted.length > 0
 }
 
 export async function deleteStack(id: string): Promise<void> {
   await db.delete(stackTable).where(eq(stackTable.id, id))
 }
 
-// Only the first call sets the time, so the deletion date shown on the stack stays the same.
-export async function archiveStack(id: string): Promise<void> {
-  await db
+function activeStack(id: string) {
+  return and(eq(stackTable.id, id), isNull(stackTable.archivedAt))
+}
+
+function activeStackExists(id: string) {
+  return exists(db.select({ id: stackTable.id }).from(stackTable).where(activeStack(id)))
+}
+
+// Check the complete, ordered membership in the write itself. A cached or partial
+// GitHub response must not archive a stack that now includes another open PR.
+export async function archiveStack(id: string, prIds: string[]): Promise<Date | null> {
+  const members = db
+    .select({ prId: stackPrTable.prId })
+    .from(stackPrTable)
+    .where(eq(stackPrTable.stackId, id))
+    .orderBy(asc(stackPrTable.position))
+  const archived = await db
     .update(stackTable)
     .set({ archivedAt: new Date() })
-    .where(and(eq(stackTable.id, id), isNull(stackTable.archivedAt)))
+    .where(
+      and(
+        activeStack(id),
+        sql`(select json_group_array(prId) from (${members})) = ${JSON.stringify(prIds)}`
+      )
+    )
+    .returning({ archivedAt: stackTable.archivedAt })
+  return archived.at(0)?.archivedAt ?? null
 }
 
 export async function saveCommentId(prId: string, commentId: string): Promise<void> {
   await db.update(stackPrTable).set({ commentId }).where(eq(stackPrTable.prId, prId))
 }
 
-export async function removePrs(prIds: string[]): Promise<void> {
-  await db.delete(stackPrTable).where(inArray(stackPrTable.prId, prIds))
+export async function removePrs(stackId: string, prIds: string[]): Promise<boolean> {
+  const removed = await db
+    .delete(stackPrTable)
+    .where(
+      and(
+        eq(stackPrTable.stackId, stackId),
+        activeStackExists(stackId),
+        inArray(stackPrTable.prId, prIds)
+      )
+    )
+    .returning({ id: stackPrTable.prId })
+  return removed.length > 0
 }
 
 async function queryStacks(where: SQL): Promise<StoredStack[]> {

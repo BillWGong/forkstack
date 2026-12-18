@@ -59,7 +59,7 @@ it('links readers directly to the rebase page for this stack', () => {
   expect(comment).toContain('href="https://forkstack.dev/stacks/stack/restack"')
 })
 
-it('drops the links to forkstack once every PR merged, since the stack is deleted later', () => {
+it('drops the stack and review links once every PR has merged', () => {
   const stack = [pr(1, { state: 'MERGED' }), pr(2, { state: 'MERGED' })]
 
   const comment = renderComment('stack', stack, 1)

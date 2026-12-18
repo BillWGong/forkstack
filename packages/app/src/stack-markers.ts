@@ -42,21 +42,22 @@ export async function markPrs(prs: PullRequest[], stackId: string): Promise<void
   await saveRendered(stackId, await hashMarkers(stackId, prs))
 }
 
-// Called whenever forkstack reads a stack's PRs, so a release that changes the comment reaches every stack the next time it is viewed.
-// It costs one KV read, and GitHub is only written to when the comments would change.
-export async function syncMarkers(stackId: string, prs: PullRequest[]): Promise<void> {
+// A matching hash saves the GitHub writes. Return false if these PRs no longer describe the saved stack.
+export async function syncMarkers(stackId: string, prs: PullRequest[]): Promise<boolean> {
   const hash = await hashMarkers(stackId, prs)
   if ((await renderedByStack.get(stackId)) === hash) {
-    return
+    return true
   }
 
   const stack = await getStack(stackId)
-  if (!stack) {
-    return
+  // Never overwrite the comments with a partial response or an old set of members.
+  if (!stack || stack.prs.length !== prs.length || stack.prs.some((pr, i) => pr.id !== prs[i].id)) {
+    return false
   }
 
   await refreshMarkers(stack, prs)
   await saveRendered(stackId, hash)
+  return true
 }
 
 // Each comment lists the whole stack, so all of them are rewritten.

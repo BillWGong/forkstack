@@ -19,7 +19,7 @@ export const stackTable = sqliteTable(
     restackedMergeId: text('restackedMergeId'),
     // Open layer heads produced by the last successful restack.
     restackHeads: text('restackHeads', { mode: 'json' }).$type<Record<string, string>>(),
-    // Set once every PR merged. The stack stays readable for a while, then is deleted with its bot comments.
+    // Set once every PR has merged. The public stack stays in History until its owner deletes it.
     archivedAt: integer('archivedAt', { mode: 'timestamp_ms' }),
     createdAt: integer('createdAt', { mode: 'timestamp_ms' })
       .notNull()

@@ -2,6 +2,7 @@ import { discoverStacks } from '@forkstack/core/discovery'
 import type { PullRequest } from '@forkstack/core/discovery'
 import { diffMembers, nextMembers } from '@forkstack/core/members'
 import type { LayerChange } from '@forkstack/core/members'
+import { HTTPException } from 'hono/http-exception'
 import { env } from 'void/env'
 
 import { requireForkAdmin } from './fork-admin.ts'
@@ -172,7 +173,9 @@ export async function saveMembers(
   const removed = existing.prs.filter(pr => !nextIds.has(pr.id))
   // The row is updated, not deleted, so a failed marker write still leaves the original URL working.
   // Comments on PRs that stay are edited in place, so they keep their spot in each PR's timeline.
-  await replaceStackPrs(existing, members)
+  if (!(await replaceStackPrs(existing, members))) {
+    throw new HTTPException(409, { message: 'This stack changed. Reload and retry.' })
+  }
   await clearStackStatus(existing.id)
   await unmarkPrs(removed)
   await markPrs(members, existing.id)
@@ -206,7 +209,13 @@ export async function unlinkPrs(stack: StoredStack, prIds: string[]): Promise<vo
     return
   }
 
-  await removePrs(gone.map(pr => pr.id))
+  const removed = await removePrs(
+    stack.id,
+    gone.map(pr => pr.id)
+  )
+  if (!removed) {
+    throw new HTTPException(409, { message: 'This stack changed. Reload and retry.' })
+  }
   await clearStackStatus(stack.id)
   await unmarkPrs(gone)
 

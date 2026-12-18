@@ -4,7 +4,7 @@ import { Suspense, use, useEffect, useState } from 'react'
 import { fetch } from 'void/client'
 
 import { ConfirmButton } from '../../src/components/confirm-button.tsx'
-import { GithubSignInBoundary } from '../../src/components/github-sign-in.tsx'
+import { GithubSignInBoundary, SignInAgain } from '../../src/components/github-sign-in.tsx'
 import {
   ArchivedNotice,
   PrList,
@@ -15,19 +15,19 @@ import {
   SyncStatus
 } from '../../src/components/stack.tsx'
 import { UpdateButton } from '../../src/components/update-button.tsx'
+import { needsGithubSignIn } from '../../src/github-sign-in.ts'
 import { rememberHistoryOpen } from '../../src/history-cookie.ts'
 import type { ConfirmableUpdate } from '../../src/stack-update.ts'
 import type { Props } from './dashboard.server.ts'
 
-type SavedStack = Props['saved'][number]
+type SavedStack = Props['active'][number]
 
 // Marks a GitHub load as finished when no fresh PRs arrived, so skeletons do not stay up.
 const NO_FRESH_PRS: PullRequest[] = []
 
 // Archived stacks are left out of the counts and the empty state, since they need nothing from the user.
-export default function DashboardPage({ saved, historyOpen, cachedPrs, prs }: Props) {
-  const updates = useStackUpdates(saved)
-  const active = saved.filter(stack => !stack.deletesAt)
+export default function DashboardPage({ active, archived, historyOpen, cachedPrs, prs }: Props) {
+  const updates = useStackUpdates(active)
   const prCount = active.reduce((count, stack) => count + stack.prIds.length, 0)
 
   return (
@@ -41,15 +41,13 @@ export default function DashboardPage({ saved, historyOpen, cachedPrs, prs }: Pr
               : 'Pull requests you link as stacks show up here.'}
           </p>
         </div>
-        {saved.length > 0 && (
+        {active.length > 0 && (
           <div className='flex items-center gap-4'>
             <SyncStatus data={prs} />
-            {active.length > 0 && (
-              <Link href='/stacks/new' className='btn-solid'>
-                <span className='i-lucide-layers-plus' />
-                Link a stack
-              </Link>
-            )}
+            <Link href='/stacks/new' className='btn-solid'>
+              <span className='i-lucide-layers-plus' />
+              Link a stack
+            </Link>
           </div>
         )}
       </header>
@@ -64,7 +62,7 @@ export default function DashboardPage({ saved, historyOpen, cachedPrs, prs }: Pr
       </p>
 
       {active.length === 0 && <EmptyState />}
-      {saved.length > 0 && (
+      {active.length > 0 && (
         // The stacks come from the database, so they stay listed with the PRs from the last visit when GitHub rejects the sign-in.
         // `freshPrs={[]}` marks the load as finished, so a stack with no cached PRs does not keep a loading placeholder.
         <GithubSignInBoundary
@@ -72,9 +70,8 @@ export default function DashboardPage({ saved, historyOpen, cachedPrs, prs }: Pr
           callbackURL='/dashboard'
           fallback={
             // oxlint-disable-next-line react-perf/jsx-no-jsx-as-prop -- the boundary takes its fallback as a prop, and the React Compiler memoizes it.
-            <StackList
-              saved={saved}
-              historyOpen={historyOpen}
+            <StackCards
+              saved={active}
               cachedPrs={cachedPrs}
               freshPrs={NO_FRESH_PRS}
               updates={updates}
@@ -84,24 +81,14 @@ export default function DashboardPage({ saved, historyOpen, cachedPrs, prs }: Pr
           <Suspense
             fallback={
               // oxlint-disable-next-line react-perf/jsx-no-jsx-as-prop -- Suspense takes its fallback as a prop, and the React Compiler memoizes it.
-              <StackList
-                saved={saved}
-                historyOpen={historyOpen}
-                cachedPrs={cachedPrs}
-                updates={updates}
-              />
+              <StackCards saved={active} cachedPrs={cachedPrs} updates={updates} />
             }
           >
-            <FreshStackList
-              saved={saved}
-              historyOpen={historyOpen}
-              cachedPrs={cachedPrs}
-              prs={prs}
-              updates={updates}
-            />
+            <FreshStackList saved={active} cachedPrs={cachedPrs} prs={prs} updates={updates} />
           </Suspense>
         </GithubSignInBoundary>
       )}
+      {archived.length > 0 && <History archived={archived} historyOpen={historyOpen} />}
     </div>
   )
 }
@@ -119,7 +106,9 @@ function useStackUpdates(saved: SavedStack[]): ConfirmableUpdate[] | null {
         setChecked({ saved, updates })
       }
     }
-    void check()
+    if (saved.length > 0) {
+      void check()
+    }
     return () => {
       current = false
     }
@@ -139,50 +128,69 @@ interface StackSources {
 function FreshStackList({
   prs,
   ...props
-}: Pick<Props, 'saved' | 'historyOpen' | 'cachedPrs' | 'prs'> & Pick<StackSources, 'updates'>) {
-  return <StackList {...props} freshPrs={use(prs)} />
+}: Pick<Props, 'prs'> & StackSources & { saved: SavedStack[] }) {
+  return <StackCards {...props} freshPrs={use(prs)} />
 }
 
-// Stacks whose PRs all merged move to the history, until forkstack deletes them. It starts closed, so it stays out of the way, and then remembers the user's choice.
-function StackList({
-  historyOpen,
-  ...props
-}: StackSources & { saved: SavedStack[]; historyOpen: boolean }) {
-  const archived = props.saved.filter(stack => stack.deletesAt).length
-
+function History({ archived, historyOpen }: Pick<Props, 'archived' | 'historyOpen'>) {
+  const [open, setOpen] = useState(historyOpen)
   return (
-    <>
-      {archived < props.saved.length && <StackCards {...props} archived={false} />}
-      {archived > 0 && (
-        <details
-          className='group'
-          open={historyOpen}
-          onToggle={event => rememberHistoryOpen(event.currentTarget.open)}
-        >
-          <summary className='flex cursor-pointer list-none items-center gap-2 text-sm text-neutral-500 hover:text-current [&::-webkit-details-marker]:hidden'>
-            <span className='i-lucide-chevron-right transition-transform group-open:rotate-90' />
-            <span className='i-lucide-history' />
-            History · {archived}
-          </summary>
-          <div className='mt-3'>
-            <StackCards {...props} archived />
-          </div>
-        </details>
-      )}
-    </>
+    <details
+      className='group'
+      open={open}
+      onToggle={event => {
+        setOpen(event.currentTarget.open)
+        rememberHistoryOpen(event.currentTarget.open)
+      }}
+    >
+      <summary className='flex cursor-pointer list-none items-center gap-2 text-sm text-neutral-500 hover:text-current [&::-webkit-details-marker]:hidden'>
+        <span className='i-lucide-chevron-right transition-transform group-open:rotate-90' />
+        <span className='i-lucide-history' />
+        History · {archived.length}
+      </summary>
+      {open && <HistoryCards archived={archived} />}
+    </details>
   )
 }
 
-function StackCards({
-  saved,
-  archived,
-  ...sources
-}: StackSources & { saved: SavedStack[]; archived: boolean }) {
-  const stacks = saved.filter(stack => Boolean(stack.deletesAt) === archived)
+// The saved repository and archive date identify each stack even if GitHub is unavailable.
+function HistoryCards({ archived }: Pick<Props, 'archived'>) {
+  const [history, setHistory] = useState<{ prs: PullRequest[]; error?: unknown }>()
+  useEffect(() => {
+    const controller = new AbortController()
+    const load = async () => {
+      try {
+        const prs = await fetch('/dashboard/history', { signal: controller.signal })
+        setHistory({ prs })
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setHistory({ prs: [], error })
+        }
+      }
+    }
+    void load()
+    return () => controller.abort()
+  }, [])
 
   return (
+    <div className='mt-3 flex flex-col gap-4'>
+      {history?.error !== undefined &&
+        (needsGithubSignIn(history.error) ? (
+          <SignInAgain error={history.error} callbackURL='/dashboard' />
+        ) : (
+          <p role='alert' className='text-sm text-neutral-500'>
+            Couldn’t refresh archived pull requests. Reopen History to try again.
+          </p>
+        ))}
+      <StackCards saved={archived} cachedPrs={null} freshPrs={history?.prs} updates={null} />
+    </div>
+  )
+}
+
+function StackCards({ saved, ...sources }: StackSources & { saved: SavedStack[] }) {
+  return (
     <ul className='flex flex-col gap-4'>
-      {stacks.map(stack => (
+      {saved.map(stack => (
         <li key={stack.id}>
           <StackCard stack={stack} {...sources} />
         </li>
@@ -193,21 +201,17 @@ function StackCards({
 
 function StackCard({ stack, cachedPrs, freshPrs, updates }: StackSources & { stack: SavedStack }) {
   const prs = pickPrs(stack.prIds, [cachedPrs, freshPrs])
-  if (prs.length === 0 && !freshPrs) {
+  if (!stack.archivedAt && prs.length === 0 && !freshPrs) {
     return <StackCardSkeleton size={stack.prIds.length} />
   }
 
   return (
     <article className='card overflow-hidden'>
       <header className='card-header'>
-        {prs[0] ? (
-          <StackRepo repo={prs[0]} />
-        ) : (
-          <span className='text-sm'>Pull requests not found</span>
-        )}
+        <StackRepo repo={prs[0] ?? stack.repo} />
         <div className='flex items-center gap-3'>
-          {stack.deletesAt ? (
-            <ArchivedNotice deletesAt={stack.deletesAt} />
+          {stack.archivedAt ? (
+            <ArchivedNotice archivedAt={stack.archivedAt} />
           ) : (
             <>
               <span className='text-xs text-neutral-500'>{prs.length} pull requests</span>
@@ -218,7 +222,7 @@ function StackCard({ stack, cachedPrs, freshPrs, updates }: StackSources & { sta
             <span className='i-lucide-panel-top-open' />
             View
           </Link>
-          {stack.deletesAt ? (
+          {stack.archivedAt ? (
             <DeleteButton stackId={stack.id} />
           ) : (
             <UnlinkButton stackId={stack.id} />
@@ -226,12 +230,18 @@ function StackCard({ stack, cachedPrs, freshPrs, updates }: StackSources & { sta
         </div>
       </header>
       <div className='p-2'>
-        <PrList baseRef={prs[0]?.baseRef ?? ''}>
-          {prs.toReversed().map(pr => (
-            // A stack needs two PRs, so its PRs can only be removed while it has more. An archived stack is finished, so it keeps them all.
-            <RemovablePrRow key={pr.id} pr={pr} removable={prs.length > 2 && !stack.deletesAt} />
-          ))}
-        </PrList>
+        {prs.length > 0 ? (
+          <PrList baseRef={prs[0].baseRef}>
+            {prs.toReversed().map(pr => (
+              // A stack needs two PRs, so its PRs can only be removed while it has more. An archived stack is finished, so it keeps them all.
+              <RemovablePrRow key={pr.id} pr={pr} removable={prs.length > 2 && !stack.archivedAt} />
+            ))}
+          </PrList>
+        ) : freshPrs ? (
+          <p className='p-2 text-sm text-neutral-500'>Pull requests unavailable</p>
+        ) : (
+          <PrListSkeleton size={stack.prIds.length} />
+        )}
       </div>
     </article>
   )
@@ -286,12 +296,12 @@ function DeleteButton({ stackId }: { stackId: string }) {
       icon='i-lucide-trash-2'
       label='Delete this stack'
       iconOnly
-      title='Delete this stack now?'
+      title='Delete this stack?'
       confirmLabel='Delete stack'
       pendingLabel='Deleting'
     >
-      forkstack forgets this stack now instead of on the date shown. The pull requests and the
-      comments on them stay as they are.
+      This removes the stack from History and breaks any links you shared. The pull requests and
+      their comments stay on GitHub.
     </ConfirmButton>
   )
 }

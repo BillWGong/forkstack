@@ -7,10 +7,9 @@ import type { PageParams } from 'void/routes'
 
 import { needsGithubSignIn } from '../../../../src/github-sign-in.ts'
 import { canRebase } from '../../../../src/rebase-access.ts'
-import { readRestackStatus, restackIfMerged } from '../../../../src/restack-job.ts'
+import { readRestackStatus } from '../../../../src/restack-job.ts'
 import { socialPreview } from '../../../../src/social-preview.ts'
-import { archiveIfMerged, deletionDate } from '../../../../src/stack-archive.ts'
-import { syncMarkers } from '../../../../src/stack-markers.ts'
+import { syncStack } from '../../../../src/stack-archive.ts'
 import { describeStack } from '../../../../src/stack-notice.ts'
 import { fetchRebaseOptions, fetchStackPrs } from '../../../../src/stack-status.ts'
 import { getStack } from '../../../../src/stack.ts'
@@ -35,8 +34,7 @@ export const loader = defineHandler(async c => {
     repo: stack.repo,
     prCount: stack.prs.length,
     owner: await getPublicProfile(stack.userId),
-    // Archived stacks show when they will be deleted, without waiting for GitHub.
-    deletesAt: deletionDate(stack),
+    archivedAt: stack.archivedAt?.toISOString() ?? null,
     signedIn: Boolean(user),
     github: defer(async () => {
       const prs = await prsPromise
@@ -44,10 +42,32 @@ export const loader = defineHandler(async c => {
         throw new HTTPException(404, { message: 'This stack does not exist.' })
       }
 
-      // Each view reads the PRs anyway, so it checks for a merge the notifications missed for free.
-      await restackIfMerged(stackId, prs)
-      await archiveIfMerged(stackId, prs)
-      await syncMarkers(stackId, prs)
+      const reviews = prs.map(pr => ({ ...pr, reviewUrl: findReviewUrl(prs, pr.id) }))
+      // Check for a missed merge on active stacks. Completed archives only need read access.
+      let archivedAt = stack.archivedAt
+      try {
+        archivedAt ??= await syncStack(stackId, prs)
+      } catch (error) {
+        if (prs.length !== stack.prs.length || !prs.every(pr => pr.state === 'MERGED')) {
+          throw error
+        }
+        // A failed final write should not hide the PRs. The next view can retry.
+        // oxlint-disable-next-line no-console -- record failed synchronization in the Worker log
+        console.error('Could not archive stack', stackId, error)
+        return {
+          prs: reviews,
+          notice: { kind: 'current' as const, label: 'All merged · Archive pending' },
+          canRebase: false
+        }
+      }
+      if (archivedAt) {
+        return {
+          prs: reviews,
+          notice: null,
+          canRebase: false,
+          archivedAt: archivedAt.toISOString()
+        }
+      }
       const [options, status, rebasable] = await Promise.all([
         fetchRebaseOptions(stack),
         readRestackStatus(stackId),
@@ -55,7 +75,7 @@ export const loader = defineHandler(async c => {
       ])
 
       return {
-        prs: prs.map(pr => ({ ...pr, reviewUrl: findReviewUrl(prs, pr.id) })),
+        prs: reviews,
         notice: describeStack(prs, options, status),
         canRebase: rebasable
       }

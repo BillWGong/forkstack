@@ -3,9 +3,7 @@ import { RequestError } from '@octokit/request-error'
 import { env } from 'void/env'
 import { kv } from 'void/kv'
 
-import { restackIfMerged } from './restack-job.ts'
-import { archiveIfMerged } from './stack-archive.ts'
-import { syncMarkers } from './stack-markers.ts'
+import { syncStack } from './stack-archive.ts'
 import { clearStackStatus, fetchStackPrs } from './stack-status.ts'
 import { findStackId } from './stack.ts'
 
@@ -72,8 +70,6 @@ async function checkPr(api: typeof request, url: string) {
   await clearStackStatus(stackId)
   const prs = await fetchStackPrs(stackId)
   if (prs) {
-    await restackIfMerged(stackId, prs)
-    await archiveIfMerged(stackId, prs)
-    await syncMarkers(stackId, prs)
+    await syncStack(stackId, prs)
   }
 }

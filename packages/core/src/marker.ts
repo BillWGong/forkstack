@@ -9,7 +9,7 @@ const MAINTAINERS_URL = `${SITE_URL}/docs/maintainers`
 
 // The comment is only rewritten when the stack's PRs change, so it only holds facts forkstack controls.
 // Live stack status and the rebase controls are on the stack page the "View stack" button links to.
-// Once every PR merged, forkstack deletes the stack after a while but leaves the comments, so they drop every link to forkstack's pages.
+// The comments stay on GitHub even if the owner later deletes the archived stack, so they drop the action buttons after the last merge.
 export function renderComment(stackId: string, stack: PullRequest[], index: number): string {
   const pr = stack[index]
   const merged = stack.every(pr => pr.state === 'MERGED')
