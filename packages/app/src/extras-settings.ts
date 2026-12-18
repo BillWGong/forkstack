@@ -11,7 +11,7 @@ const fields = {
   syncDefaultBranch: { enabled: 'syncEnabledAt', handled: 'defaultHandledAt' }
 } as const
 
-type ExtrasFeature = keyof typeof fields
+export type ExtrasFeature = keyof typeof fields
 
 export function listExtrasForks(userId: string): Promise<ExtrasFork[]> {
   return db

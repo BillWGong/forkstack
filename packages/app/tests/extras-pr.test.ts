@@ -1,7 +1,8 @@
+import { GraphqlResponseError } from '@octokit/graphql'
 import { RequestError } from '@octokit/request-error'
 import { beforeEach, expect, it, vi } from 'vite-plus/test'
 
-import { fastForwardBranch, fetchExtrasPr } from '../src/extras-github.ts'
+import { fetchExtrasPr } from '../src/extras-github.ts'
 import {
   addExtrasFork,
   getExtrasPr,
@@ -18,15 +19,13 @@ vi.mock('void/queues', () => ({ queues: {} }))
 vi.mock('../src/account.ts', () => ({ readGithubToken: () => Promise.resolve('token') }))
 vi.mock(import('../src/extras-github.ts'), async original => ({
   ...(await original()),
-  fetchExtrasPr: vi.fn<typeof fetchExtrasPr>(),
-  compareDefaultBranch: () =>
-    Promise.resolve({ fastForward: true, forkOid: 'fork', upstreamOid: 'upstream' }),
-  fastForwardBranch: vi.fn<typeof fastForwardBranch>()
+  fetchExtrasPr: vi.fn<typeof fetchExtrasPr>()
 }))
 
 vi.mock('../src/git.ts', () => ({ updateRefs: vi.fn<typeof updateRefs>() }))
 
 const deletion = [{ ref: 'feature', beforeOid: 'tip', afterOid: '0'.repeat(40) }]
+const sync = [{ ref: 'main', beforeOid: 'fork', afterOid: 'upstream' }]
 const headRef = {
   name: 'feature',
   target: { oid: 'tip' },
@@ -166,14 +165,8 @@ it('syncs the fork default branch independently of cleanup', async () => {
   const both = await enableSync()
   await setExtrasFeature(both, 'deleteMergedBranch', false)
   await processExtrasPr('user', 'PR_2')
-  expect(fastForwardBranch).toHaveBeenCalledExactlyOnceWith(
-    'token',
-    'repo',
-    'main',
-    'fork',
-    'upstream'
-  )
-  expect(updateRefs).not.toHaveBeenCalled()
+  expect(fetchExtrasPr).toHaveBeenCalledWith('token', 'PR_2', 'feature', false)
+  expect(updateRefs).toHaveBeenCalledExactlyOnceWith('token', 'repo', sync)
 })
 
 it('rechecks sync before updating the ref', async () => {
@@ -183,19 +176,44 @@ it('rechecks sync before updating the ref', async () => {
     return snapshot()
   })
   await processExtrasPr('user', 'PR_2')
-  expect(fastForwardBranch).not.toHaveBeenCalled()
-  expect(updateRefs).toHaveBeenCalledOnce()
+  expect(updateRefs).toHaveBeenCalledExactlyOnceWith('token', 'repo', deletion)
 })
 
-it('does not retry a rejected update or block branch cleanup', async () => {
+it('accepts a non-fast-forward rejection without retrying or blocking branch cleanup', async () => {
   await enableSync()
-  vi.mocked(fastForwardBranch).mockRejectedValueOnce(
-    new RequestError('ref changed', 422, {
-      request: { method: 'POST', url: 'https://api.github.com/graphql', headers: {} }
-    })
+  vi.mocked(updateRefs).mockRejectedValueOnce(
+    new GraphqlResponseError(
+      { method: 'POST', url: 'https://api.github.com/graphql', headers: {} },
+      {},
+      {
+        data: null,
+        errors: [
+          {
+            type: 'VALIDATION',
+            message: 'Not a fast-forward update',
+            path: ['updateRefs'],
+            locations: [{ line: 1, column: 1 }],
+            extensions: {}
+          }
+        ]
+      }
+    )
   )
   await processExtrasPr('user', 'PR_2')
   await processExtrasPr('user', 'PR_2')
-  expect(fastForwardBranch).toHaveBeenCalledOnce()
-  expect(updateRefs).toHaveBeenCalledOnce()
+  expect(updateRefs).toHaveBeenCalledTimes(2)
+  expect(updateRefs).toHaveBeenNthCalledWith(1, 'token', 'repo', sync)
+  expect(updateRefs).toHaveBeenNthCalledWith(2, 'token', 'repo', deletion)
+})
+
+it('skips the mutation when the fork is current', async () => {
+  await enableSync()
+  const pr = snapshot()
+  vi.mocked(fetchExtrasPr).mockResolvedValueOnce({
+    ...pr,
+    baseRepository: { ...pr.baseRepository, defaultBranchRef: repo.defaultBranchRef }
+  })
+  await processExtrasPr('user', 'PR_2')
+  expect(updateRefs).toHaveBeenCalledExactlyOnceWith('token', 'repo', deletion)
+  expect((await getExtrasPr('user', 'PR_2'))?.defaultHandledAt).toBeInstanceOf(Date)
 })

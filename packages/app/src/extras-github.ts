@@ -1,8 +1,6 @@
 import { GraphqlResponseError } from '@octokit/graphql'
-import { request } from '@octokit/request'
 import { RequestError } from '@octokit/request-error'
 
-import { updateRefs } from './git.ts'
 import { createClient } from './github.ts'
 
 const SEARCH_MERGED_QUERY = /* GraphQL */ `
@@ -39,7 +37,7 @@ const FORK_QUERY = /* GraphQL */ `
 `
 
 const PR_QUERY = /* GraphQL */ `
-  query ($id: ID!, $ref: String!) {
+  query ($id: ID!, $ref: String!, $cleanup: Boolean!) {
     node(id: $id) {
       ... on PullRequest {
         merged
@@ -47,7 +45,6 @@ const PR_QUERY = /* GraphQL */ `
         baseRepository {
           nameWithOwner
           defaultBranchRef {
-            name
             target {
               oid
             }
@@ -63,11 +60,11 @@ const PR_QUERY = /* GraphQL */ `
               oid
             }
           }
-          pullRequests(baseRefName: $ref, states: OPEN, first: 1) {
+          pullRequests(baseRefName: $ref, states: OPEN, first: 1) @include(if: $cleanup) {
             totalCount
           }
         }
-        headRef {
+        headRef @include(if: $cleanup) {
           name
           target {
             oid
@@ -123,23 +120,21 @@ interface ViewerFork {
   viewerPermission: string | null
 }
 
-interface DefaultBranch {
-  name: string
-  target: { oid: string }
-}
-
 export interface ExtrasPrSnapshot {
   merged: boolean
   headRefOid: string
-  baseRepository: { nameWithOwner: string; defaultBranchRef: DefaultBranch | null } | null
+  baseRepository: {
+    nameWithOwner: string
+    defaultBranchRef: { target: { oid: string } | null } | null
+  } | null
   headRepository: {
     id: string
     nameWithOwner: string
     viewerPermission: string | null
-    defaultBranchRef: DefaultBranch | null
-    pullRequests: { totalCount: number }
+    defaultBranchRef: { name: string; target: { oid: string } | null } | null
+    pullRequests?: { totalCount: number }
   } | null
-  headRef: {
+  headRef?: {
     name: string
     target: { oid: string } | null
     associatedPullRequests: { totalCount: number }
@@ -230,67 +225,15 @@ export async function fetchViewerForks(token: string): Promise<ViewerFork[]> {
 export async function fetchExtrasPr(
   token: string,
   prId: string,
-  headRef: string
+  headRef: string,
+  cleanup: boolean
 ): Promise<ExtrasPrSnapshot | null> {
   const { node } = await createClient(token)<{ node: ExtrasPrSnapshot | null }>(PR_QUERY, {
     id: prId,
+    cleanup,
     ref: headRef
   })
   return node
-}
-
-export interface CompareResult {
-  /** The fork head is an ancestor of the upstream head and the fork has no commit upstream lacks. */
-  fastForward: boolean
-  forkOid: string
-  upstreamOid: string
-}
-
-export async function compareDefaultBranch(
-  token: string,
-  upstream: string,
-  forkOwner: string,
-  forkBranch: string,
-  upstreamBranch: string,
-  forkOid: string,
-  upstreamOid: string
-): Promise<CompareResult | null> {
-  try {
-    const { data } = await request('GET /repos/{owner}/{repo}/compare/{basehead}', {
-      headers: { authorization: `token ${token}` },
-      owner: upstream.split('/')[0],
-      repo: upstream.split('/')[1],
-      basehead: `${forkOwner}:${forkBranch}...${upstreamBranch}`,
-      per_page: 1
-    })
-    return {
-      // The merge base is the fork tip exactly when the upstream head contains all fork commits.
-      fastForward: data.merge_base_commit.sha === forkOid && data.behind_by === 0,
-      forkOid,
-      upstreamOid
-    }
-  } catch (error) {
-    if (error instanceof RequestError && error.status === 404) {
-      return null
-    }
-    throw error
-  }
-}
-
-export async function fastForwardBranch(
-  token: string,
-  repositoryId: string,
-  branch: string,
-  expectedOid: string,
-  upstreamOid: string
-): Promise<void> {
-  await updateRefs(token, repositoryId, [
-    {
-      ref: branch,
-      beforeOid: expectedOid,
-      afterOid: upstreamOid
-    }
-  ])
 }
 
 // GitHub uses 422 for a failed beforeOid precondition, a non-fast-forward update, or a protected ref.

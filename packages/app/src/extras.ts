@@ -4,8 +4,6 @@ import { queues } from 'void/queues'
 import { readGithubToken } from './account.ts'
 import type { ExtrasPrSnapshot } from './extras-github.ts'
 import {
-  compareDefaultBranch,
-  fastForwardBranch,
   fetchExtrasPr,
   isRefUpdateRejected,
   isUnavailableGrant,
@@ -21,7 +19,7 @@ import {
   markExtrasHandled,
   recordMergedPr
 } from './extras-settings.ts'
-import type { ExtrasFork, ExtrasPr } from './extras-settings.ts'
+import type { ExtrasFeature, ExtrasFork, ExtrasPr } from './extras-settings.ts'
 import { updateRefs } from './git.ts'
 import { canWrite } from './github.ts'
 
@@ -127,7 +125,7 @@ export async function processExtrasPr(userId: string, prId: string): Promise<voi
 
   let pr: ExtrasPrSnapshot | null
   try {
-    pr = await fetchExtrasPr(token, prId, stored.headRef)
+    pr = await fetchExtrasPr(token, prId, stored.headRef, actions.deleteMergedBranch)
   } catch (error) {
     if (isUnavailableGrant(error)) {
       return
@@ -151,30 +149,17 @@ export async function processExtrasPr(userId: string, prId: string): Promise<voi
   if (!canWrite(repo.viewerPermission)) {
     return
   }
-
   if (actions.syncDefaultBranch) {
     await syncDefaultBranch(token, stored, repo, pr.baseRepository)
   }
-  if (!actions.deleteMergedBranch) {
-    return
-  }
-  const update = mergedBranchDeletion(pr, stored)
-  if (update) {
-    // The user may have disabled cleanup while the GitHub checks ran.
-    const current = await getExtrasPr(userId, prId)
-    if (!current?.actions.deleteMergedBranch) {
+  if (actions.deleteMergedBranch) {
+    const update = mergedBranchDeletion(pr, stored)
+    if (!update) {
+      await markExtrasHandled(userId, prId, 'deleteMergedBranch')
       return
     }
-    try {
-      await updateRefs(token, repo.id, [update])
-    } catch (error) {
-      const alreadyGone = error instanceof RequestError && error.status === 404
-      if (!alreadyGone && !isRefUpdateRejected(error)) {
-        throw error
-      }
-    }
+    await applyIfPending(stored, 'deleteMergedBranch', () => updateRefs(token, repo.id, [update]))
   }
-  await markExtrasHandled(userId, prId, 'deleteMergedBranch')
 }
 
 async function syncDefaultBranch(
@@ -183,37 +168,41 @@ async function syncDefaultBranch(
   repo: NonNullable<ExtrasPrSnapshot['headRepository']>,
   base: ExtrasPrSnapshot['baseRepository']
 ) {
-  const { userId, prId } = stored
   const fork = repo.defaultBranchRef
-  const upstream = base?.defaultBranchRef
-  if (!fork || !upstream || base.nameWithOwner.toLowerCase() === repo.nameWithOwner.toLowerCase()) {
-    await markExtrasHandled(userId, prId, 'syncDefaultBranch')
-    return
-  }
-  const comparison = await compareDefaultBranch(
-    token,
-    base.nameWithOwner,
-    repo.nameWithOwner.split('/')[0],
-    fork.name,
-    upstream.name,
-    fork.target.oid,
-    upstream.target.oid
-  )
-  if (!comparison?.fastForward || comparison.forkOid === comparison.upstreamOid) {
-    await markExtrasHandled(userId, prId, 'syncDefaultBranch')
+  const upstreamOid = base?.defaultBranchRef?.target?.oid
+  if (
+    !fork?.target ||
+    !upstreamOid ||
+    fork.target.oid === upstreamOid ||
+    base.nameWithOwner.toLowerCase() === repo.nameWithOwner.toLowerCase()
+  ) {
+    await markExtrasHandled(stored.userId, stored.prId, 'syncDefaultBranch')
     return
   }
 
+  // GitHub checks both the expected tip and fast-forward ancestry in the same mutation.
+  const update = { ref: fork.name, beforeOid: fork.target.oid, afterOid: upstreamOid }
+  await applyIfPending(stored, 'syncDefaultBranch', () => updateRefs(token, repo.id, [update]))
+}
+
+// A user can disable either tool while the GitHub checks run.
+async function applyIfPending(
+  { userId, prId }: ExtrasPr,
+  feature: ExtrasFeature,
+  update: () => Promise<void>
+) {
   const current = await getExtrasPr(userId, prId)
-  if (!current?.actions.syncDefaultBranch) {
+  if (!current?.actions[feature]) {
     return
   }
   try {
-    await fastForwardBranch(token, repo.id, fork.name, comparison.forkOid, comparison.upstreamOid)
+    await update()
   } catch (error) {
-    if (!isRefUpdateRejected(error)) {
+    const alreadyGone =
+      feature === 'deleteMergedBranch' && error instanceof RequestError && error.status === 404
+    if (!alreadyGone && !isRefUpdateRejected(error)) {
       throw error
     }
   }
-  await markExtrasHandled(userId, prId, 'syncDefaultBranch')
+  await markExtrasHandled(userId, prId, feature)
 }

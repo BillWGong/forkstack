@@ -1,12 +1,7 @@
 import { GraphqlResponseError } from '@octokit/graphql'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import {
-  compareDefaultBranch,
-  fetchExtrasPr,
-  isRefUpdateRejected,
-  searchMergedPrs
-} from '../src/extras-github.ts'
+import { fetchExtrasPr, isRefUpdateRejected, searchMergedPrs } from '../src/extras-github.ts'
 import { updateRefs } from '../src/git.ts'
 
 const HEAD = 'a'.repeat(40)
@@ -39,63 +34,13 @@ describe('pull request snapshot query', () => {
     )
     vi.stubGlobal('fetch', fetch)
 
-    await expect(fetchExtrasPr('token', 'PR_1', 'feature')).resolves.toBeNull()
+    await expect(fetchExtrasPr('token', 'PR_1', 'feature', true)).resolves.toBeNull()
 
     const payload = fetch.mock.calls[0][1]?.body
     expect(typeof payload).toBe('string')
     const body = JSON.parse(payload as string)
     expect(body.query).toContain('headRefOid')
     expect(body.query).toMatch(/\bheadRef\b/)
-  })
-})
-
-describe('default branch comparison', () => {
-  afterEach(() => vi.unstubAllGlobals())
-
-  it('uses the merge base and behind count to allow only fast-forward', async () => {
-    const fetch = vi.fn<(url: string | URL | Request, init?: RequestInit) => Promise<Response>>(
-      () =>
-        Promise.resolve(
-          Response.json({
-            merge_base_commit: { sha: HEAD },
-            base_commit: { sha: HEAD },
-            ahead_by: 2,
-            behind_by: 0,
-            total_commits: 2
-          })
-        )
-    )
-    vi.stubGlobal('fetch', fetch)
-
-    await expect(
-      compareDefaultBranch('token', 'upstream/repo', 'me', 'main', 'main', HEAD, AFTER_MERGE)
-    ).resolves.toEqual({ fastForward: true, forkOid: HEAD, upstreamOid: AFTER_MERGE })
-  })
-
-  it('rejects divergence when the merge base is not the fork head', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(() =>
-        Promise.resolve(
-          Response.json({
-            merge_base_commit: { sha: AFTER_MERGE },
-            ahead_by: 1,
-            behind_by: 2
-          })
-        )
-      )
-    )
-
-    const result = await compareDefaultBranch(
-      'token',
-      'upstream/repo',
-      'me',
-      'main',
-      'main',
-      HEAD,
-      AFTER_MERGE
-    )
-    expect(result?.fastForward).toBe(false)
   })
 })
 
@@ -122,9 +67,10 @@ describe('conditional ref updates', () => {
 
   afterEach(() => vi.unstubAllGlobals())
 
-  it('checks the exact tip before deleting a branch', async () => {
-    const ref = 'feature'
-    const afterOid = '0'.repeat(40)
+  it.each([
+    { ref: 'feature', afterOid: '0'.repeat(40) },
+    { ref: 'develop', afterOid: AFTER_MERGE }
+  ])('checks the exact tip of $ref without forcing the update', async ({ ref, afterOid }) => {
     const fetch = vi.fn<(url: string | URL | Request, init?: RequestInit) => Promise<Response>>(
       () => Promise.resolve(Response.json({ data: { updateRefs: { clientMutationId: null } } }))
     )

@@ -32,7 +32,7 @@ export function mergedBranchDeletion(
     ref.branchProtectionRule ||
     ref.rules?.totalCount !== 0 ||
     ref.associatedPullRequests.totalCount !== 0 ||
-    repo.pullRequests.totalCount !== 0
+    repo.pullRequests?.totalCount !== 0
   ) {
     return null
   }
