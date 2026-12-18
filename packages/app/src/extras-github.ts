@@ -41,9 +41,9 @@ const PR_QUERY = /* GraphQL */ `
     node(id: $id) {
       ... on PullRequest {
         merged
+        isCrossRepository
         headRefOid
         baseRepository {
-          nameWithOwner
           defaultBranchRef {
             target {
               oid
@@ -122,9 +122,9 @@ interface ViewerFork {
 
 export interface ExtrasPrSnapshot {
   merged: boolean
+  isCrossRepository: boolean
   headRefOid: string
   baseRepository: {
-    nameWithOwner: string
     defaultBranchRef: { target: { oid: string } | null } | null
   } | null
   headRepository: {

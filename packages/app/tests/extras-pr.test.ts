@@ -44,11 +44,11 @@ const repo = {
 function snapshot() {
   return {
     merged: true,
+    isCrossRepository: true,
     headRef,
     headRefOid: 'tip',
     headRepository: repo,
     baseRepository: {
-      nameWithOwner: 'upstream/repo',
       defaultBranchRef: { name: 'trunk', target: { oid: 'upstream' } }
     }
   }
@@ -206,14 +206,36 @@ it('accepts a non-fast-forward rejection without retrying or blocking branch cle
   expect(updateRefs).toHaveBeenNthCalledWith(2, 'token', 'repo', deletion)
 })
 
-it('skips the mutation when the fork is current', async () => {
+it.each([
+  ['the fork is current', { baseRepository: { defaultBranchRef: repo.defaultBranchRef } }],
+  ['the PR is within one repository', { isCrossRepository: false }],
+  ['the upstream default branch is missing', { baseRepository: { defaultBranchRef: null } }]
+] as const)('skips sync but still cleans up when %s', async (_name, override) => {
   await enableSync()
-  const pr = snapshot()
-  vi.mocked(fetchExtrasPr).mockResolvedValueOnce({
-    ...pr,
-    baseRepository: { ...pr.baseRepository, defaultBranchRef: repo.defaultBranchRef }
-  })
+  vi.mocked(fetchExtrasPr).mockResolvedValueOnce({ ...snapshot(), ...override })
   await processExtrasPr('user', 'PR_2')
   expect(updateRefs).toHaveBeenCalledExactlyOnceWith('token', 'repo', deletion)
   expect((await getExtrasPr('user', 'PR_2'))?.defaultHandledAt).toBeInstanceOf(Date)
+})
+
+it('honors a switch-off between the two writes', async () => {
+  const both = await enableSync()
+  vi.mocked(updateRefs).mockImplementationOnce(async () => {
+    await setExtrasFeature(both, 'deleteMergedBranch', false)
+  })
+  await processExtrasPr('user', 'PR_2')
+  expect(updateRefs).toHaveBeenCalledExactlyOnceWith('token', 'repo', sync)
+})
+
+it('never repeats a successful sync if branch deletion needs a retry', async () => {
+  await enableSync()
+  vi.mocked(updateRefs)
+    .mockImplementationOnce(() => Promise.resolve())
+    .mockRejectedValueOnce(new Error('network error'))
+  await expect(processExtrasPr('user', 'PR_2')).rejects.toThrow('network error')
+  await processExtrasPr('user', 'PR_2')
+  expect(updateRefs).toHaveBeenCalledTimes(3)
+  expect(updateRefs).toHaveBeenNthCalledWith(1, 'token', 'repo', sync)
+  expect(updateRefs).toHaveBeenNthCalledWith(2, 'token', 'repo', deletion)
+  expect(updateRefs).toHaveBeenNthCalledWith(3, 'token', 'repo', deletion)
 })

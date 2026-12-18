@@ -38,3 +38,13 @@ export function mergedBranchDeletion(
   }
   return { ref: headRef, beforeOid: expected, afterOid: '0'.repeat(40) }
 }
+
+export function defaultBranchSync(pr: ExtrasPrSnapshot): RefUpdate | null {
+  const fork = pr.headRepository?.defaultBranchRef
+  const afterOid = pr.baseRepository?.defaultBranchRef?.target?.oid
+  if (!pr.isCrossRepository || !fork?.target || !afterOid || fork.target.oid === afterOid) {
+    return null
+  }
+  // GitHub checks both the expected tip and fast-forward ancestry in one update.
+  return { ref: fork.name, beforeOid: fork.target.oid, afterOid }
+}

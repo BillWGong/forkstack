@@ -9,7 +9,7 @@ import {
   isUnavailableGrant,
   searchMergedPrs
 } from './extras-github.ts'
-import { mergedBranchDeletion, pendingActions } from './extras-policy.ts'
+import { mergedBranchDeletion, defaultBranchSync, pendingActions } from './extras-policy.ts'
 import {
   getExtrasPr,
   listEnabledExtrasForks,
@@ -21,6 +21,7 @@ import {
 } from './extras-settings.ts'
 import type { ExtrasFeature, ExtrasFork, ExtrasPr } from './extras-settings.ts'
 import { updateRefs } from './git.ts'
+import type { RefUpdate } from './git.ts'
 import { canWrite } from './github.ts'
 
 const SCAN_OVERLAP_MS = 24 * 60 * 60 * 1000
@@ -150,58 +151,40 @@ export async function processExtrasPr(userId: string, prId: string): Promise<voi
     return
   }
   if (actions.syncDefaultBranch) {
-    await syncDefaultBranch(token, stored, repo, pr.baseRepository)
+    await applyIfPending(token, repo.id, stored, 'syncDefaultBranch', defaultBranchSync(pr))
   }
   if (actions.deleteMergedBranch) {
-    const update = mergedBranchDeletion(pr, stored)
-    if (!update) {
-      await markExtrasHandled(userId, prId, 'deleteMergedBranch')
-      return
-    }
-    await applyIfPending(stored, 'deleteMergedBranch', () => updateRefs(token, repo.id, [update]))
+    await applyIfPending(
+      token,
+      repo.id,
+      stored,
+      'deleteMergedBranch',
+      mergedBranchDeletion(pr, stored)
+    )
   }
 }
 
-async function syncDefaultBranch(
-  token: string,
-  stored: ExtrasPr,
-  repo: NonNullable<ExtrasPrSnapshot['headRepository']>,
-  base: ExtrasPrSnapshot['baseRepository']
-) {
-  const fork = repo.defaultBranchRef
-  const upstreamOid = base?.defaultBranchRef?.target?.oid
-  if (
-    !fork?.target ||
-    !upstreamOid ||
-    fork.target.oid === upstreamOid ||
-    base.nameWithOwner.toLowerCase() === repo.nameWithOwner.toLowerCase()
-  ) {
-    await markExtrasHandled(stored.userId, stored.prId, 'syncDefaultBranch')
-    return
-  }
-
-  // GitHub checks both the expected tip and fast-forward ancestry in the same mutation.
-  const update = { ref: fork.name, beforeOid: fork.target.oid, afterOid: upstreamOid }
-  await applyIfPending(stored, 'syncDefaultBranch', () => updateRefs(token, repo.id, [update]))
-}
-
-// A user can disable either tool while the GitHub checks run.
 async function applyIfPending(
+  token: string,
+  repositoryId: string,
   { userId, prId }: ExtrasPr,
   feature: ExtrasFeature,
-  update: () => Promise<void>
+  update: RefUpdate | null
 ) {
-  const current = await getExtrasPr(userId, prId)
-  if (!current?.actions[feature]) {
-    return
-  }
-  try {
-    await update()
-  } catch (error) {
-    const alreadyGone =
-      feature === 'deleteMergedBranch' && error instanceof RequestError && error.status === 404
-    if (!alreadyGone && !isRefUpdateRejected(error)) {
-      throw error
+  if (update) {
+    // The user may have disabled a tool while the GitHub checks ran.
+    const current = await getExtrasPr(userId, prId)
+    if (!current?.actions[feature]) {
+      return
+    }
+    try {
+      await updateRefs(token, repositoryId, [update])
+    } catch (error) {
+      const alreadyGone =
+        feature === 'deleteMergedBranch' && error instanceof RequestError && error.status === 404
+      if (!alreadyGone && !isRefUpdateRejected(error)) {
+        throw error
+      }
     }
   }
   await markExtrasHandled(userId, prId, feature)
