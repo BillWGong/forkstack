@@ -4,7 +4,7 @@ import c from 'picocolors'
 import { COMMAND } from '../command.ts'
 import { execInteractive } from '../exec.ts'
 import { assertClean, currentBranch, git, isAncestor, readForkHead } from '../git.ts'
-import { findLatestPr, findMergedPrHead } from '../github.ts'
+import { findLatestPr } from '../github.ts'
 import { findLocalStack } from '../local-stack.ts'
 import type { LocalBranch } from '../local-stack.ts'
 import { isGitRebasing, readRebaseState } from '../rebase-state.ts'
@@ -57,7 +57,7 @@ export const sync = define({
     for (const [index, layer] of stack.entries()) {
       const pr = prs[index]
       if (pr?.state === 'MERGED') {
-        await deleteMerged(layer, remotes.forkRemote, pr.id)
+        await deleteMerged(layer, remotes.forkRemote, pr.headRefOid)
       }
     }
   }
@@ -98,8 +98,8 @@ async function pull(ref: string, forkRemote: string): Promise<boolean> {
 }
 
 // A squash merge omits the original commits from trunk. If the fork branch is gone, check the same PR we found above.
-async function deleteMerged(layer: LocalBranch, forkRemote: string, prId: string) {
-  const pushed = (await readForkHead(forkRemote, layer.name)) ?? (await findMergedPrHead(prId))
+async function deleteMerged(layer: LocalBranch, forkRemote: string, mergeHead: string) {
+  const pushed = (await readForkHead(forkRemote, layer.name)) ?? mergeHead
   if (!pushed || !(await isAncestor(layer.headOid, pushed))) {
     console.warn(
       c.yellow(

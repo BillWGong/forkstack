@@ -126,7 +126,7 @@ export const extrasPrTable = sqliteTable(
     prId: text('prId').notNull(),
     fork: text('fork').notNull(),
     headRef: text('headRef').notNull(),
-    // Null only when GitHub's timeline cannot prove the head at merge time; branch cleanup then stays disabled for this PR.
+    // The PR head at discovery. Older scans only recorded the branch name.
     headOid: text('headOid'),
     mergedAt: integer('mergedAt', { mode: 'timestamp_ms' }).notNull(),
     // Set after deletion, an idempotent already-gone result, or a permanent safety skip. Null means a later scan may retry.

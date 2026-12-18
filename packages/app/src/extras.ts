@@ -1,29 +1,26 @@
-import { headAtMerge } from '@forkstack/core/merge-head'
 import { RequestError } from '@octokit/request-error'
 import { queues } from 'void/queues'
 
 import { readGithubToken } from './account.ts'
 import type { ExtrasPrSnapshot } from './extras-github.ts'
 import {
-  deleteBranchAtOid,
   fetchExtrasPr,
   isRefUpdateRejected,
   isUnavailableGrant,
   searchMergedPrs
 } from './extras-github.ts'
-import { canDeleteBranch, pendingActions } from './extras-policy.ts'
+import { mergedBranchDeletion, pendingActions } from './extras-policy.ts'
 import {
-  findExtrasFork,
   getExtrasPr,
   listEnabledExtrasForks,
   listExtrasUserIds,
   listPendingExtrasPrs,
   markExtrasScan,
   markExtrasHandled,
-  saveMergedHead,
   recordMergedPr
 } from './extras-settings.ts'
-import type { ExtrasFork, ExtrasPr } from './extras-settings.ts'
+import type { ExtrasFork } from './extras-settings.ts'
+import { updateRefs } from './git.ts'
 import { canWrite } from './github.ts'
 
 const SCAN_OVERLAP_MS = 24 * 60 * 60 * 1000
@@ -80,6 +77,7 @@ export async function scanExtrasMergedPrs(userId: string): Promise<void> {
       if (fork) {
         await recordMergedPr(fork, {
           prId: pr.id,
+          headOid: pr.headOid,
           headRef: pr.headRef,
           mergedAt: new Date(pr.mergedAt)
         })
@@ -112,15 +110,7 @@ export async function scanExtrasMergedPrs(userId: string): Promise<void> {
 
 export async function processExtrasPr(userId: string, prId: string): Promise<void> {
   const stored = await getExtrasPr(userId, prId)
-  if (!stored) {
-    return
-  }
-  const fork = await findExtrasFork(userId, stored.fork)
-  if (!fork) {
-    return
-  }
-  const actions = pendingActions(fork, stored)
-  if (!actions.deleteMergedBranch) {
+  if (!stored?.actions.deleteMergedBranch) {
     return
   }
 
@@ -143,50 +133,28 @@ export async function processExtrasPr(userId: string, prId: string): Promise<voi
   }
 
   const repo = pr.headRepository
-  if (
-    pr.state !== 'MERGED' ||
-    !pr.mergedAt ||
-    !repo ||
-    repo.nameWithOwner.toLowerCase() !== stored.fork.toLowerCase()
-  ) {
+  if (!pr.merged || !repo || repo.nameWithOwner.toLowerCase() !== stored.fork.toLowerCase()) {
     await markExtrasHandled(userId, prId, 'deleteMergedBranch')
     return
   }
   if (!canWrite(repo.viewerPermission)) {
     return
   }
-  await deleteMergedBranch(token, stored, pr, repo.id)
-}
 
-async function deleteMergedBranch(
-  token: string,
-  stored: ExtrasPr,
-  pr: ExtrasPrSnapshot,
-  repositoryId: string
-) {
-  const { userId, prId } = stored
-  const head = stored.headOid ?? headAtMerge(pr.timelineItems)
-  if (!head || stored.headRef !== pr.headRefName || !canDeleteBranch(pr, head)) {
-    await markExtrasHandled(userId, prId, 'deleteMergedBranch')
-    return
-  }
-
-  if (!stored.headOid) {
-    await saveMergedHead(userId, prId, head)
-  }
-
-  // A user can disable cleanup while the GitHub checks run.
-  const fork = await findExtrasFork(userId, stored.fork)
-  const current = await getExtrasPr(userId, prId)
-  if (!fork || !current || !pendingActions(fork, current).deleteMergedBranch) {
-    return
-  }
-
-  try {
-    await deleteBranchAtOid(token, repositoryId, stored.headRef, head)
-  } catch (error) {
-    if (!isRefUpdateRejected(error) && !(error instanceof RequestError && error.status === 404)) {
-      throw error
+  const update = mergedBranchDeletion(pr, stored)
+  if (update) {
+    // The user may have disabled cleanup while the GitHub checks ran.
+    const current = await getExtrasPr(userId, prId)
+    if (!current?.actions.deleteMergedBranch) {
+      return
+    }
+    try {
+      await updateRefs(token, repo.id, [update])
+    } catch (error) {
+      const alreadyGone = error instanceof RequestError && error.status === 404
+      if (!alreadyGone && !isRefUpdateRejected(error)) {
+        throw error
+      }
     }
   }
   await markExtrasHandled(userId, prId, 'deleteMergedBranch')

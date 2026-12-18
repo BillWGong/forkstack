@@ -1,5 +1,6 @@
 import type { ExtrasPrSnapshot } from './extras-github.ts'
-import type { ExtrasFork } from './extras-settings.ts'
+import type { ExtrasFork, ExtrasPr } from './extras-settings.ts'
+import type { RefUpdate } from './git.ts'
 
 export function pendingActions(
   fork: ExtrasFork,
@@ -13,18 +14,27 @@ export function pendingActions(
   }
 }
 
-export function canDeleteBranch(pr: ExtrasPrSnapshot, mergeHead: string) {
+export function mergedBranchDeletion(
+  pr: ExtrasPrSnapshot,
+  { headRef, headOid }: ExtrasPr
+): RefUpdate | null {
   const repo = pr.headRepository
-  const ref = repo?.headRef
-  if (!repo?.defaultBranchRef || ref?.target?.oid !== mergeHead) {
-    return false
+  const ref = pr.headRef
+  // The PR records its own head even when the live branch has moved or disappeared.
+  const expected = headOid ?? pr.headRefOid
+  if (!expected || pr.headRefOid !== expected || ref?.target?.oid !== expected) {
+    return null
   }
-  if (ref.branchProtectionRule || ref.rules.nodes.length > 0 || ref.rules.pageInfo.hasNextPage) {
-    return false
+  if (
+    !repo?.defaultBranchRef ||
+    ref.name !== headRef ||
+    headRef === repo.defaultBranchRef.name ||
+    ref.branchProtectionRule ||
+    ref.rules?.totalCount !== 0 ||
+    ref.associatedPullRequests.totalCount !== 0 ||
+    repo.pullRequests.totalCount !== 0
+  ) {
+    return null
   }
-  return (
-    pr.headRefName !== repo.defaultBranchRef.name &&
-    ref.associatedPullRequests.totalCount === 0 &&
-    repo.pullRequests.totalCount === 0
-  )
+  return { ref: headRef, beforeOid: expected, afterOid: '0'.repeat(40) }
 }

@@ -29,9 +29,10 @@ vi.mock(import('../src/extras-github.ts'), async original => ({
 }))
 
 const enabledAt = new Date('2026-12-13T00:00:00Z')
-const merged = { prId: 'PR_1', headRef: 'feature', mergedAt: enabledAt }
+const merged = { prId: 'PR_1', headOid: 'tip', headRef: 'feature', mergedAt: enabledAt }
 const match = {
   id: merged.prId,
+  headOid: 'tip',
   headRef: 'feature',
   fork: 'Me/Repo',
   mergedAt: enabledAt.toISOString()
@@ -81,6 +82,7 @@ it('leaves both actions pending until one is disabled and preserves the other', 
   expect(sendPr).toHaveBeenCalledExactlyOnceWith({ userId: 'user', prId: 'PR_1' })
   expect(await getExtrasPr('user', 'PR_1')).toMatchObject({
     fork: 'me/repo',
+    headOid: 'tip',
     headRef: 'feature',
     branchHandledAt: null,
     defaultHandledAt: null

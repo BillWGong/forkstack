@@ -1,6 +1,4 @@
 import type { PullRequest } from '@forkstack/core/discovery'
-import { headAtMerge, MERGE_TIMELINE } from '@forkstack/core/merge-head'
-import type { MergeTimeline } from '@forkstack/core/merge-head'
 
 import { gh, graphql } from './gh.ts'
 import type { Remotes } from './remotes.ts'
@@ -46,22 +44,12 @@ const LATEST_PR_STATE_QUERY = /* GraphQL */ `
     repository(owner: $owner, name: $name) {
       pullRequests(headRefName: $ref, first: 100, orderBy: { field: CREATED_AT, direction: DESC }) {
         nodes {
-          id
+          headRefOid
           state
           headRepository {
             nameWithOwner
           }
         }
-      }
-    }
-  }
-`
-
-const MERGE_HEAD_QUERY = /* GraphQL */ `
-  query ($id: ID!) {
-    node(id: $id) {
-      ... on PullRequest {
-        ${MERGE_TIMELINE}
       }
     }
   }
@@ -77,7 +65,7 @@ interface LatestPrStateResult {
   repository: {
     pullRequests: {
       nodes: {
-        id: string
+        headRefOid: string
         state: PullRequest['state']
         headRepository: { nameWithOwner: string } | null
       }[]
@@ -120,14 +108,6 @@ export async function findLatestPr(remotes: Remotes, branch: string) {
     ref: branch
   })
   return result.repository.pullRequests.nodes.find(pr => isFrom(pr.headRepository, remotes))
-}
-
-export async function findMergedPrHead(id: string) {
-  const { node } = await graphql<{ node: { timelineItems: MergeTimeline } | null }>(
-    MERGE_HEAD_QUERY,
-    { id }
-  )
-  return node ? headAtMerge(node.timelineItems) : null
 }
 
 // A fork branch can't be the base of an upstream PR, so every PR in a stack merges into the trunk.

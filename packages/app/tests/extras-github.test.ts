@@ -1,14 +1,33 @@
 import { GraphqlResponseError } from '@octokit/graphql'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { deleteBranchAtOid, fetchExtrasPr, isRefUpdateRejected } from '../src/extras-github.ts'
+import { fetchExtrasPr, isRefUpdateRejected, searchMergedPrs } from '../src/extras-github.ts'
+import { updateRefs } from '../src/git.ts'
 
 const HEAD = 'a'.repeat(40)
 
 describe('pull request snapshot query', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('selects the timeline type through __typename, which a union allows', async () => {
+  it('records the PR head in the search result', async () => {
+    const pr = {
+      id: 'PR_1',
+      headRefName: 'feature',
+      headRefOid: HEAD,
+      headRepository: { nameWithOwner: 'me/repo' },
+      mergedAt: '2026-12-18T01:00:00Z'
+    }
+    const search = { nodes: [pr], issueCount: 1, pageInfo: { hasNextPage: false, endCursor: null } }
+    const fetch = vi.fn<typeof globalThis.fetch>(() =>
+      Promise.resolve(Response.json({ data: { search } }))
+    )
+    vi.stubGlobal('fetch', fetch)
+    const { prs } = await searchMergedPrs('token', new Date(0))
+    expect(prs).toMatchObject([{ id: pr.id, headOid: HEAD }])
+    expect(JSON.parse(fetch.mock.calls[0][1]?.body as string).query).toContain('headRefOid')
+  })
+
+  it('reads the PR head and live ref separately', async () => {
     const fetch = vi.fn<(url: string | URL | Request, init?: RequestInit) => Promise<Response>>(
       () => Promise.resolve(Response.json({ data: { node: null } }))
     )
@@ -19,12 +38,12 @@ describe('pull request snapshot query', () => {
     const payload = fetch.mock.calls[0][1]?.body
     expect(typeof payload).toBe('string')
     const body = JSON.parse(payload as string)
-    expect(body.query).toContain('kind: __typename')
-    expect(body.query).not.toContain('__typename: kind')
+    expect(body.query).toContain('headRefOid')
+    expect(body.query).toMatch(/\bheadRef\b/)
   })
 })
 
-describe('conditional ref deletion', () => {
+describe('conditional ref updates', () => {
   it('recognizes GraphQL beforeOid and protection rejections', () => {
     const error = new GraphqlResponseError(
       { method: 'POST', url: 'https://api.github.com/graphql', headers: {} },
@@ -47,13 +66,16 @@ describe('conditional ref deletion', () => {
 
   afterEach(() => vi.unstubAllGlobals())
 
-  it('sends beforeOid and the zero object id for an atomic ref deletion', async () => {
+  it('checks the exact tip before deleting a branch', async () => {
+    const ref = 'feature'
+    const afterOid = '0'.repeat(40)
     const fetch = vi.fn<(url: string | URL | Request, init?: RequestInit) => Promise<Response>>(
       () => Promise.resolve(Response.json({ data: { updateRefs: { clientMutationId: null } } }))
     )
     vi.stubGlobal('fetch', fetch)
 
-    await deleteBranchAtOid('token', 'REPO', 'feature', HEAD)
+    await updateRefs('token', 'REPO', [{ ref, beforeOid: HEAD, afterOid }])
+    expect(fetch).toHaveBeenCalledOnce()
 
     const payload = fetch.mock.calls[0][1]?.body
     expect(typeof payload).toBe('string')
@@ -62,9 +84,9 @@ describe('conditional ref deletion', () => {
       repositoryId: 'REPO',
       refUpdates: [
         {
-          name: 'refs/heads/feature',
+          name: `refs/heads/${ref}`,
           beforeOid: HEAD,
-          afterOid: '0000000000000000000000000000000000000000',
+          afterOid,
           force: false
         }
       ]

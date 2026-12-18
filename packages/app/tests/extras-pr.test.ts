@@ -1,7 +1,7 @@
 import { RequestError } from '@octokit/request-error'
 import { beforeEach, expect, it, vi } from 'vite-plus/test'
 
-import { deleteBranchAtOid, fetchExtrasPr } from '../src/extras-github.ts'
+import { fetchExtrasPr } from '../src/extras-github.ts'
 import {
   addExtrasFork,
   getExtrasPr,
@@ -10,6 +10,7 @@ import {
   setExtrasFeature
 } from '../src/extras-settings.ts'
 import { processExtrasPr } from '../src/extras.ts'
+import { updateRefs } from '../src/git.ts'
 import { sqlite } from './extras-db.ts'
 
 vi.mock('void/db', () => import('./extras-db.ts'))
@@ -17,38 +18,33 @@ vi.mock('void/queues', () => ({ queues: {} }))
 vi.mock('../src/account.ts', () => ({ readGithubToken: () => Promise.resolve('token') }))
 vi.mock(import('../src/extras-github.ts'), async original => ({
   ...(await original()),
-  fetchExtrasPr: vi.fn<typeof fetchExtrasPr>(),
-  deleteBranchAtOid: vi.fn<typeof deleteBranchAtOid>()
+  fetchExtrasPr: vi.fn<typeof fetchExtrasPr>()
 }))
 
+vi.mock('../src/git.ts', () => ({ updateRefs: vi.fn<typeof updateRefs>() }))
+
+const deletion = [{ ref: 'feature', beforeOid: 'tip', afterOid: '0'.repeat(40) }]
 const headRef = {
+  name: 'feature',
   target: { oid: 'tip' },
   associatedPullRequests: { totalCount: 0 },
   branchProtectionRule: null,
-  rules: { pageInfo: { hasNextPage: false }, nodes: [] }
+  rules: { totalCount: 0 }
 }
 const repo = {
   id: 'repo',
   nameWithOwner: 'me/repo',
   viewerPermission: 'WRITE',
   defaultBranchRef: { name: 'main' },
-  pullRequests: { totalCount: 0 },
-  headRef
+  pullRequests: { totalCount: 0 }
 }
 
 function snapshot() {
   return {
-    state: 'MERGED' as const,
-    mergedAt: new Date().toISOString(),
-    headRefName: 'feature',
-    headRepository: repo,
-    timelineItems: {
-      pageInfo: { hasPreviousPage: false, hasNextPage: false },
-      nodes: [
-        { kind: 'PullRequestCommit' as const, commit: { oid: 'tip' } },
-        { kind: 'MergedEvent' as const }
-      ]
-    }
+    merged: true,
+    headRef,
+    headRefOid: 'tip',
+    headRepository: repo
   }
 }
 
@@ -58,14 +54,19 @@ beforeEach(async () => {
   const [initial] = await listExtrasForks('user')
   await setExtrasFeature(initial, 'deleteMergedBranch', true)
   const [fork] = await listExtrasForks('user')
-  await recordMergedPr(fork, { prId: 'PR_1', headRef: 'feature', mergedAt: new Date() })
+  await recordMergedPr(fork, {
+    prId: 'PR_1',
+    headRef: 'feature',
+    headOid: 'tip',
+    mergedAt: new Date()
+  })
   vi.mocked(fetchExtrasPr).mockResolvedValue(snapshot())
 })
 
 it('deletes the exact merge head only once across repeated deliveries', async () => {
   await processExtrasPr('user', 'PR_1')
   await processExtrasPr('user', 'PR_1')
-  expect(deleteBranchAtOid).toHaveBeenCalledExactlyOnceWith('token', 'repo', 'feature', 'tip')
+  expect(updateRefs).toHaveBeenCalledExactlyOnceWith('token', 'repo', deletion)
 })
 
 it('skips queued cleanup after the switch is turned off', async () => {
@@ -82,49 +83,44 @@ it('rechecks pending cleanup when the switch is turned off during GitHub reads',
     return snapshot()
   })
   await processExtrasPr('user', 'PR_1')
-  expect(deleteBranchAtOid).not.toHaveBeenCalled()
+  expect(updateRefs).not.toHaveBeenCalled()
 })
 
 it.each([
   ['a new push', { headRef: { ...headRef, target: { oid: 'new' } } }],
   ['a missing ref', { headRef: null }],
   ['a protected branch', { headRef: { ...headRef, branchProtectionRule: { id: 'rule' } } }],
-  [
-    'incomplete rules',
-    { headRef: { ...headRef, rules: { pageInfo: { hasNextPage: true }, nodes: [] } } }
-  ],
+  ['incomplete rules', { headRef: { ...headRef, rules: null } }],
+  ['active rules', { headRef: { ...headRef, rules: { totalCount: 2 } } }],
+  ['a renamed branch', { headRef: { ...headRef, name: 'different' } }],
   ['another open head PR', { headRef: { ...headRef, associatedPullRequests: { totalCount: 1 } } }],
-  ['another open base PR', { pullRequests: { totalCount: 1 } }],
-  ['a different fork', { nameWithOwner: 'other/repo' }],
-  ['the default branch', { defaultBranchRef: { name: 'feature' } }]
+  ['another open base PR', { headRepository: { ...repo, pullRequests: { totalCount: 1 } } }],
+  ['a different fork', { headRepository: { ...repo, nameWithOwner: 'other/repo' } }],
+  [
+    'the default branch',
+    { headRepository: { ...repo, defaultBranchRef: { ...repo.defaultBranchRef, name: 'feature' } } }
+  ],
+  ['an unavailable PR head', { headRefOid: '' }],
+  ['a closed PR', { merged: false }],
+  [
+    'a change to both heads since discovery',
+    { headRefOid: 'moved', headRef: { ...headRef, target: { oid: 'moved' } } }
+  ]
 ] as const)('keeps the branch after %s', async (_name, override) => {
-  vi.mocked(fetchExtrasPr).mockResolvedValueOnce({
-    ...snapshot(),
-    headRepository: { ...repo, ...override }
-  })
+  vi.mocked(fetchExtrasPr).mockResolvedValueOnce({ ...snapshot(), ...override })
   await processExtrasPr('user', 'PR_1')
-  expect(deleteBranchAtOid).not.toHaveBeenCalled()
+  expect(updateRefs).not.toHaveBeenCalled()
   expect((await getExtrasPr('user', 'PR_1'))?.branchHandledAt).toBeInstanceOf(Date)
 })
 
-it('requires both a merged PR and a provable merge head', async () => {
-  const pr = snapshot()
-  vi.mocked(fetchExtrasPr).mockResolvedValueOnce({
-    ...pr,
-    timelineItems: { ...pr.timelineItems, nodes: [] }
-  })
+it('checks the PR head for rows recorded before scans stored the SHA', async () => {
+  sqlite.exec("UPDATE extras_pr SET headOid = NULL WHERE prId = 'PR_1'")
   await processExtrasPr('user', 'PR_1')
-  expect(deleteBranchAtOid).not.toHaveBeenCalled()
-})
-
-it('keeps a closed PR branch', async () => {
-  vi.mocked(fetchExtrasPr).mockResolvedValueOnce({ ...snapshot(), state: 'CLOSED', mergedAt: null })
-  await processExtrasPr('user', 'PR_1')
-  expect(deleteBranchAtOid).not.toHaveBeenCalled()
+  expect(updateRefs).toHaveBeenCalledExactlyOnceWith('token', 'repo', deletion)
 })
 
 it('treats a lost ref race as final', async () => {
-  vi.mocked(deleteBranchAtOid).mockRejectedValueOnce(
+  vi.mocked(updateRefs).mockRejectedValueOnce(
     new RequestError('ref changed', 422, {
       request: { method: 'POST', url: 'https://api.github.com/graphql', headers: {} }
     })
@@ -143,5 +139,5 @@ it('deletes a merged branch in a stack without waiting for a restack', async () 
   )
 
   await processExtrasPr('user', 'PR_1')
-  expect(deleteBranchAtOid).toHaveBeenCalledExactlyOnceWith('token', 'repo', 'feature', 'tip')
+  expect(updateRefs).toHaveBeenCalledExactlyOnceWith('token', 'repo', deletion)
 })

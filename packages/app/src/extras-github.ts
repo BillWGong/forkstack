@@ -1,9 +1,6 @@
-import { MERGE_TIMELINE } from '@forkstack/core/merge-head'
-import type { MergeTimeline } from '@forkstack/core/merge-head'
 import { GraphqlResponseError } from '@octokit/graphql'
 import { RequestError } from '@octokit/request-error'
 
-import { updateRefs } from './git.ts'
 import { createClient } from './github.ts'
 
 const SEARCH_MERGED_QUERY = /* GraphQL */ `
@@ -17,6 +14,7 @@ const SEARCH_MERGED_QUERY = /* GraphQL */ `
       nodes {
         ... on PullRequest {
           id
+          headRefOid
           mergedAt
           headRefName
           headRepository {
@@ -39,41 +37,37 @@ const FORK_QUERY = /* GraphQL */ `
 `
 
 const PR_QUERY = /* GraphQL */ `
-  query ($id: ID!, $ref: String!, $headRef: String!) {
+  query ($id: ID!, $ref: String!) {
     node(id: $id) {
       ... on PullRequest {
-        state
-        mergedAt
-        headRefName
+        merged
+        headRefOid
         headRepository {
           id
           nameWithOwner
           viewerPermission
-          defaultBranchRef { name }
+          defaultBranchRef {
+            name
+          }
           pullRequests(baseRefName: $ref, states: OPEN, first: 1) {
             totalCount
           }
-          headRef: ref(qualifiedName: $headRef) {
-            target {
-              oid
-            }
-            associatedPullRequests(first: 1, states: OPEN) {
-              totalCount
-            }
-            branchProtectionRule {
-              id
-            }
-            rules(first: 1) {
-              pageInfo {
-                hasNextPage
-              }
-              nodes {
-                type
-              }
-            }
+        }
+        headRef {
+          name
+          target {
+            oid
+          }
+          associatedPullRequests(first: 1, states: OPEN) {
+            totalCount
+          }
+          branchProtectionRule {
+            id
+          }
+          rules(first: 1) {
+            totalCount
           }
         }
-        ${MERGE_TIMELINE}
       }
     }
   }
@@ -104,6 +98,7 @@ const VIEWER_FORKS_QUERY = /* GraphQL */ `
 
 interface MergedSearchPr {
   id: string
+  headOid: string
   mergedAt: string
   headRef: string
   fork: string
@@ -115,22 +110,21 @@ interface ViewerFork {
 }
 
 export interface ExtrasPrSnapshot {
-  state: 'OPEN' | 'CLOSED' | 'MERGED'
-  mergedAt: string | null
-  headRefName: string
-  timelineItems: MergeTimeline
+  merged: boolean
+  headRefOid: string
   headRepository: {
     id: string
     nameWithOwner: string
     viewerPermission: string | null
     defaultBranchRef: { name: string } | null
     pullRequests: { totalCount: number }
-    headRef: {
-      target: { oid: string } | null
-      associatedPullRequests: { totalCount: number }
-      branchProtectionRule: { id: string } | null
-      rules: { pageInfo: { hasNextPage: boolean }; nodes: readonly { type: string }[] }
-    } | null
+  } | null
+  headRef: {
+    name: string
+    target: { oid: string } | null
+    associatedPullRequests: { totalCount: number }
+    branchProtectionRule: { id: string } | null
+    rules: { totalCount: number } | null
   } | null
 }
 
@@ -149,6 +143,7 @@ interface SearchResult {
     pageInfo: { hasNextPage: boolean; endCursor: string | null }
     nodes: {
       id: string
+      headRefOid: string
       mergedAt: string | null
       headRefName: string
       headRepository: { nameWithOwner: string } | null
@@ -175,6 +170,7 @@ export async function searchMergedPrs(
         ? [
             {
               id: pr.id,
+              headOid: pr.headRefOid,
               mergedAt: pr.mergedAt,
               headRef: pr.headRefName,
               fork: pr.headRepository.nameWithOwner
@@ -218,25 +214,9 @@ export async function fetchExtrasPr(
 ): Promise<ExtrasPrSnapshot | null> {
   const { node } = await createClient(token)<{ node: ExtrasPrSnapshot | null }>(PR_QUERY, {
     id: prId,
-    ref: headRef,
-    headRef: `refs/heads/${headRef}`
+    ref: headRef
   })
   return node
-}
-
-export async function deleteBranchAtOid(
-  token: string,
-  repositoryId: string,
-  branch: string,
-  expectedOid: string
-): Promise<void> {
-  await updateRefs(token, repositoryId, [
-    {
-      ref: branch,
-      beforeOid: expectedOid,
-      afterOid: '0000000000000000000000000000000000000000'
-    }
-  ])
 }
 
 // GitHub uses 422 for a failed beforeOid precondition, a non-fast-forward update, or a protected ref.

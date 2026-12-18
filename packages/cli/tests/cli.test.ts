@@ -438,27 +438,21 @@ it.each(['merged', 'local commit', 'unproven', 'remote still exists'])(
     expect(git('rev-parse', 'origin/feature')).toBe(head)
 
     const prs = [
-      { id: 'other', state: 'MERGED', headRepository: { nameWithOwner: 'other/repo' } },
-      { id: 'latest', state: 'MERGED', headRepository: { nameWithOwner: 'me/repo' } },
-      { id: 'older', state: 'MERGED', headRepository: { nameWithOwner: 'me/repo' } }
+      { headRefOid: local, state: 'MERGED', headRepository: { nameWithOwner: 'other/repo' } },
+      {
+        headRefOid: scenario === 'unproven' ? null : head,
+        state: 'MERGED',
+        headRepository: { nameWithOwner: 'me/repo' }
+      },
+      { headRefOid: local, state: 'MERGED', headRepository: { nameWithOwner: 'me/repo' } }
     ]
-    const timelineItems = {
-      pageInfo: { hasNextPage: false, hasPreviousPage: scenario === 'unproven' },
-      nodes: [
-        { kind: 'PullRequestCommit', commit: { oid: head } },
-        { kind: 'MergedEvent' },
-        { kind: 'PullRequestCommit', commit: { oid: local } }
-      ]
-    }
     // oxlint-disable-next-line node/no-sync -- use the same gh stub as the rebase tests
     writeFileSync(
       join(dir, 'api'),
       `
-      const { variables } = JSON.parse(require('node:fs').readFileSync(0, 'utf8'))
-      if (variables.ref === 'feature') {
+      const { query, variables } = JSON.parse(require('node:fs').readFileSync(0, 'utf8'))
+      if (variables.ref === 'feature' && query.includes('headRefOid')) {
         console.log(JSON.stringify({ data: { repository: { pullRequests: { nodes: ${JSON.stringify(prs)} } } } }))
-      } else if (variables.id === 'latest' && ${scenario !== 'remote still exists'}) {
-        console.log(JSON.stringify({ data: { node: { timelineItems: ${JSON.stringify(timelineItems)} } } }))
       } else {
         process.exit(1)
       }
