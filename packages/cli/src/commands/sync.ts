@@ -4,12 +4,11 @@ import c from 'picocolors'
 import { COMMAND } from '../command.ts'
 import { execInteractive } from '../exec.ts'
 import { assertClean, currentBranch, git, isAncestor, readForkHead } from '../git.ts'
-import { findMergedPrHead, findPrState } from '../github.ts'
+import { findLatestPr, findMergedPrHead } from '../github.ts'
 import { findLocalStack } from '../local-stack.ts'
 import type { LocalBranch } from '../local-stack.ts'
 import { isGitRebasing, readRebaseState } from '../rebase-state.ts'
 import { findRemotes, REMOTE_ARGS } from '../remotes.ts'
-import type { Remotes } from '../remotes.ts'
 import { checkoutTrunk, findTrunk } from '../trunk.ts'
 import { restack } from './rebase.ts'
 
@@ -18,51 +17,51 @@ export const sync = define({
   description:
     'Pull what forkstack pushed to your fork, restack local commits onto it, push, and delete merged branches',
   args: REMOTE_ARGS,
-  run: ctx => syncStack(ctx.values)
+  run: async ctx => {
+    if ((await readRebaseState()) || (await isGitRebasing())) {
+      throw new Error('A rebase is in progress. Finish or abort it first.')
+    }
+
+    // 1. Read the stack, and fetch what forkstack or another machine pushed to the fork
+    const remotes = await findRemotes(ctx.values)
+    const trunk = await findTrunk(remotes, { fetch: true })
+    const branch = await currentBranch()
+    await assertClean()
+    const stack = await findLocalStack(trunk.oid, branch, remotes.forkRemote)
+    const prs = await Promise.all(stack.map(layer => findLatestPr(remotes, layer.name)))
+    const open = stack.filter((_, i) => prs[i]?.state !== 'MERGED')
+    // A deleted fork branch must not leave a stale remote-tracking ref as proof of a push.
+    await git('fetch', '--quiet', '--prune', remotes.forkRemote)
+
+    // 2. Bring each open branch up to the fork's copy, keeping the commits made here
+    for (const layer of open) {
+      if (!(await pull(layer.name, remotes.forkRemote))) {
+        return
+      }
+    }
+
+    // 3. Restack onto the latest trunk from an open branch, and push every branch that differs from the fork
+    const target = open.some(layer => layer.name === branch) ? branch : open[0]?.name
+    if (target) {
+      await git('checkout', '--quiet', target)
+      await restack(remotes, trunk)
+      if (await readRebaseState()) {
+        return
+      }
+    } else {
+      await checkoutTrunk(remotes, trunk.branch)
+      console.log(`Every PR of the stack was merged. Switched to ${c.cyan(trunk.branch)}`)
+    }
+
+    // 4. Delete the merged branches
+    for (const [index, layer] of stack.entries()) {
+      const pr = prs[index]
+      if (pr?.state === 'MERGED') {
+        await deleteMerged(layer, remotes.forkRemote, pr.id)
+      }
+    }
+  }
 })
-
-export async function syncStack(options: { fork: string; upstream?: string }): Promise<void> {
-  if ((await readRebaseState()) || (await isGitRebasing())) {
-    throw new Error('A rebase is in progress. Finish or abort it first.')
-  }
-
-  // 1. Read the stack, and fetch what forkstack or another machine pushed to the fork
-  const remotes = await findRemotes(options)
-  const trunk = await findTrunk(remotes, { fetch: true })
-  const branch = await currentBranch()
-  await assertClean()
-  const stack = await findLocalStack(trunk.oid, branch, remotes.forkRemote)
-  const states = await Promise.all(stack.map(layer => findPrState(remotes, layer.name)))
-  const open = stack.filter((_, i) => states[i] !== 'MERGED')
-  const merged = stack.filter((_, i) => states[i] === 'MERGED')
-  // Prune refs deleted by Extras so the merged-PR-head fallback below is used instead of a stale remote-tracking head.
-  await git('fetch', '--quiet', '--prune', remotes.forkRemote)
-
-  // 2. Bring each open branch up to the fork's copy, keeping the commits made here
-  for (const layer of open) {
-    if (!(await pull(layer.name, remotes.forkRemote))) {
-      return
-    }
-  }
-
-  // 3. Restack onto the latest trunk from an open branch, and push every branch that differs from the fork
-  const target = open.some(layer => layer.name === branch) ? branch : open[0]?.name
-  if (target) {
-    await git('checkout', '--quiet', target)
-    await restack(remotes, trunk)
-    if (await readRebaseState()) {
-      return
-    }
-  } else {
-    await checkoutTrunk(remotes, trunk.branch)
-    console.log(`Every PR of the stack was merged. Switched to ${c.cyan(trunk.branch)}`)
-  }
-
-  // 4. Delete the merged branches
-  for (const layer of merged) {
-    await deleteMerged(layer, remotes)
-  }
-}
 
 // Returns false when the rebase stopped at a conflict.
 async function pull(ref: string, forkRemote: string): Promise<boolean> {
@@ -98,11 +97,10 @@ async function pull(ref: string, forkRemote: string): Promise<boolean> {
   return true
 }
 
-// A squash merge leaves the branch's commits out of the trunk, so the fork's copy, or the PR head at merge time after the fork deletes its branch, proves nothing local is lost.
-export async function deleteMerged(layer: LocalBranch, remotes: Remotes) {
-  const pushed = await readForkHead(remotes.forkRemote, layer.name)
-  const expected = pushed ?? (await findMergedPrHead(remotes, layer.name))
-  if (!expected || !(await isAncestor(layer.headOid, expected))) {
+// A squash merge omits the original commits from trunk. If the fork branch is gone, check the same PR we found above.
+async function deleteMerged(layer: LocalBranch, forkRemote: string, prId: string) {
+  const pushed = (await readForkHead(forkRemote, layer.name)) ?? (await findMergedPrHead(prId))
+  if (!pushed || !(await isAncestor(layer.headOid, pushed))) {
     console.warn(
       c.yellow(
         `\`${layer.name}\` was merged, but has commits that are not in your fork, so it was kept.`

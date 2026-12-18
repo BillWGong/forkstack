@@ -8,7 +8,7 @@ import { COMMAND } from '../command.ts'
 import { execInteractive } from '../exec.ts'
 import { flattenLayer } from '../flatten.ts'
 import { assertClean, currentBranch, git, isAncestor, readForkHead } from '../git.ts'
-import { findPrState } from '../github.ts'
+import { findLatestPr } from '../github.ts'
 import { readLayerState } from '../layers.ts'
 import { findLocalStack } from '../local-stack.ts'
 import {
@@ -62,9 +62,9 @@ export async function restack(remotes: Remotes, trunk: Trunk): Promise<string[]>
   await assertClean()
 
   const stack = await findLocalStack(trunk.oid, branch, remotes.forkRemote)
-  const merged = countMerged(
-    await Promise.all(stack.map(layer => findPrState(remotes, layer.name)))
-  )
+  const prs = await Promise.all(stack.map(layer => findLatestPr(remotes, layer.name)))
+  // A branch without a PR still needs rebasing.
+  const merged = countMerged(prs.map(pr => pr?.state ?? 'OPEN'))
   if (merged === null) {
     throw new Error(
       'The stack is broken: a PR was closed, or merged above an open one. Rebase it by hand.'

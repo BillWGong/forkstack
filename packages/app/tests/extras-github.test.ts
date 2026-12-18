@@ -1,15 +1,9 @@
 import { GraphqlResponseError } from '@octokit/graphql'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import {
-  deleteBranchAtOid,
-  fetchExtrasPr,
-  headAtMerge,
-  isRefUpdateRejected
-} from '../src/extras-github.ts'
+import { deleteBranchAtOid, fetchExtrasPr, isRefUpdateRejected } from '../src/extras-github.ts'
 
 const HEAD = 'a'.repeat(40)
-const AFTER_MERGE = 'b'.repeat(40)
 
 describe('pull request snapshot query', () => {
   afterEach(() => vi.unstubAllGlobals())
@@ -27,28 +21,6 @@ describe('pull request snapshot query', () => {
     const body = JSON.parse(payload as string)
     expect(body.query).toContain('kind: __typename')
     expect(body.query).not.toContain('__typename: kind')
-  })
-})
-
-describe('headAtMerge', () => {
-  it('uses the last commit before the merge event, not a post-merge push', () => {
-    expect(
-      headAtMerge([
-        { kind: 'PullRequestCommit', commit: { oid: HEAD } },
-        { kind: 'MergedEvent', createdAt: '2026-12-13T00:00:00Z' },
-        { kind: 'PullRequestCommit', commit: { oid: AFTER_MERGE } }
-      ])
-    ).toBe(HEAD)
-  })
-
-  it('returns null without a merge event or with ambiguous repeated events', () => {
-    expect(headAtMerge([{ kind: 'PullRequestCommit', commit: { oid: HEAD } }])).toBeNull()
-    expect(
-      headAtMerge([
-        { kind: 'MergedEvent', createdAt: '2026-12-13T00:00:00Z' },
-        { kind: 'MergedEvent', createdAt: '2026-12-13T00:00:01Z' }
-      ])
-    ).toBeNull()
   })
 })
 
@@ -88,11 +60,12 @@ describe('conditional ref deletion', () => {
     const body = JSON.parse(payload as string)
     expect(body.variables).toEqual({
       repositoryId: 'REPO',
-      updates: [
+      refUpdates: [
         {
           name: 'refs/heads/feature',
           beforeOid: HEAD,
-          afterOid: '0000000000000000000000000000000000000000'
+          afterOid: '0000000000000000000000000000000000000000',
+          force: false
         }
       ]
     })

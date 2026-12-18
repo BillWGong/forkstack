@@ -3,11 +3,9 @@ import { countMerged } from '@forkstack/core/stack-health'
 import { stackTable } from '@schema'
 import { HTTPException } from 'hono/http-exception'
 import { and, db, eq, sql } from 'void/db'
-import { env } from 'void/env'
 import { kv } from 'void/kv'
 import { queues } from 'void/queues'
 
-import { fetchPrs } from './github.ts'
 import { publishStatus } from './restack-live.ts'
 import { RESTACK_TIMEOUT_MS } from './restack-status.ts'
 import type { RestackStatus } from './restack-status.ts'
@@ -142,8 +140,7 @@ export async function runRestack(job: RestackJob): Promise<void> {
     if (!stack) {
       return
     }
-    const result = await restack(stack, job)
-    const heads = result.state === 'done' ? await readOpenHeads(stack.prs.map(pr => pr.id)) : null
+    const { heads, ...result } = await restack(stack, job)
     await finishRestack(stackId, claim.at, result, heads)
   } catch (error) {
     await finishRestack(stackId, claim.at, { state: 'failed' })
@@ -151,15 +148,6 @@ export async function runRestack(job: RestackJob): Promise<void> {
   } finally {
     // The branches moved, so the stack page should read GitHub again.
     await clearStackStatus(stackId)
-  }
-}
-
-async function readOpenHeads(prIds: string[]): Promise<Record<string, string> | null> {
-  try {
-    const prs = await fetchPrs(env.GITHUB_BOT_TOKEN, prIds)
-    return Object.fromEntries(prs.filter(pr => pr.state === 'OPEN').map(pr => [pr.id, pr.headOid]))
-  } catch {
-    return null
   }
 }
 
@@ -172,10 +160,7 @@ async function finishRestack(
   const status = { ...outcome, at: new Date().toISOString() }
   const rows = await db
     .update(stackTable)
-    .set({
-      restackStatus: status,
-      ...(outcome.state === 'done' ? { restackHeads: heads } : {})
-    })
+    .set({ restackStatus: status, restackHeads: heads })
     .where(
       and(
         eq(stackTable.id, stackId),

@@ -26,6 +26,23 @@ const UPDATE_REFS_MUTATION = /* GraphQL */ `
   }
 `
 
+export async function updateRefs(
+  token: string,
+  repositoryId: string,
+  updates: (RefUpdate & { force?: boolean })[]
+) {
+  await graphql(UPDATE_REFS_MUTATION, {
+    headers: { authorization: `token ${token}` },
+    repositoryId,
+    refUpdates: updates.map(({ ref, beforeOid, afterOid, force = false }) => ({
+      name: `refs/heads/${ref}`,
+      beforeOid,
+      afterOid,
+      force
+    }))
+  })
+}
+
 // Git operations on one repository, done through GitHub's API since Workers can't run git.
 export function createGit(token: string, repo: string) {
   const [owner, name] = repo.split('/')
@@ -121,16 +138,11 @@ export function createGit(token: string, repo: string) {
 
     // All branches move together or none do. `beforeOid` rejects the update if the user pushed since the restack started.
     async updateBranches(repositoryId: string, updates: RefUpdate[]): Promise<void> {
-      await graphql(UPDATE_REFS_MUTATION, {
-        headers: { authorization: `token ${token}` },
+      await updateRefs(
+        token,
         repositoryId,
-        refUpdates: updates.map(update => ({
-          name: `refs/heads/${update.ref}`,
-          beforeOid: update.beforeOid,
-          afterOid: update.afterOid,
-          force: true
-        }))
-      })
+        updates.map(update => ({ ...update, force: true }))
+      )
     }
   }
 }

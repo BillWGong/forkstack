@@ -1,4 +1,4 @@
-import { extrasForkTable, extrasPrTable, stackTable, stackPrTable } from '@schema'
+import { extrasForkTable, extrasPrTable, stackTable } from '@schema'
 import { and, asc, db, eq, inArray, isNotNull, isNull, or, sql } from 'void/db'
 
 import { pendingActions } from './extras-policy.ts'
@@ -162,27 +162,11 @@ export async function keepBranchesForRecovery(userId: string, prIds: string[]): 
     )
 }
 
-export interface RestackDependency {
-  status: { state: string; at: string } | null
-  heads: Record<string, string> | null
-}
-
-export async function readRestackDependency(stackId: string): Promise<RestackDependency | null> {
-  const row = await db
-    .select({
-      status: stackTable.restackStatus,
-      heads: stackTable.restackHeads
-    })
+// The UI hides status after a day. Cleanup still needs the stored result.
+export async function readRestackDependency(stackId: string) {
+  return db
+    .select({ status: stackTable.restackStatus, heads: stackTable.restackHeads })
     .from(stackTable)
     .where(eq(stackTable.id, stackId))
     .get()
-  return row ?? null
-}
-
-export async function findStackIdsForPr(prId: string): Promise<string[]> {
-  const rows = await db
-    .select({ stackId: stackPrTable.stackId })
-    .from(stackPrTable)
-    .where(eq(stackPrTable.prId, prId))
-  return rows.map(row => row.stackId)
 }
